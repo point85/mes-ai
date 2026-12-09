@@ -3,14 +3,15 @@
 # as a systemd service, serving the dist/ folder via 'vite preview'.
 #
 # Installs, uninstalls, starts, stops, restarts, or queries the status of
-# a MES AI Vite client (dt-client, rt-client, erp-sim, or equipment-sim)
+# a MES AI Vite client (dt-client, rt-client, erp-sim, equipment-sim,
+# wip-client, or inv-client)
 # as a systemd unit. All runtime parameters are read from a configuration
 # file so that nothing sensitive appears on the command line.
 #
 # The client dist/ folder must exist before installing.  Build it first:
 #   ./run-client-production.sh <client> --build
 #
-# Default ports are offset by -1000 from dev (4173/4174/4175/4176).
+# Default ports are offset by -1000 from dev (4173-4178).
 #
 # Usage:
 #   ./run-client-service-production.sh <action> [--config <path>]
@@ -59,11 +60,12 @@ OPTIONS
 NOTES
   The client dist/ folder must exist before installing.
   Build it first:  ./run-client-production.sh <client> --build
-  Default ports are offset by -1000 from dev (4173/4174/4175/4176).
+  Default ports are offset by -1000 from dev (4173-4178).
 
 EXAMPLES
   sudo ./run-client-service-production.sh install
   sudo ./run-client-service-production.sh install --config ./dt-service.conf
+  sudo ./run-client-service-production.sh install --config ./inv-service.conf
   sudo ./run-client-service-production.sh start
        ./run-client-service-production.sh status
   sudo ./run-client-service-production.sh uninstall
@@ -172,19 +174,20 @@ resolve_client() {
             CLIENT_DIR="$SCRIPT_DIR/clients/equipment_simulator"
             DEFAULT_PORT=4175
             CLIENT_LABEL="Equipment Simulator"
-            ;;        equipment-sim)
-            CLIENT_DIR="$SCRIPT_DIR/clients/equipment_simulator"
-            DEFAULT_PORT=4175
-            CLIENT_LABEL="Equipment Simulator"
             ;;
         wip-client)
             CLIENT_DIR="$SCRIPT_DIR/clients/wip_client"
             DEFAULT_PORT=4177
             CLIENT_LABEL="WIP Client"
             ;;
+        inv-client)
+            CLIENT_DIR="$SCRIPT_DIR/clients/inv_client"
+            DEFAULT_PORT=4178
+            CLIENT_LABEL="Inventory Client"
+            ;;
         *)
             write_fatal "Unknown Client '$client_key'.
-Valid values: dt-client, rt-client, erp-sim, equipment-sim, wip-client"
+Valid values: dt-client, rt-client, erp-sim, equipment-sim, wip-client, inv-client"
             ;;
     esac
 }

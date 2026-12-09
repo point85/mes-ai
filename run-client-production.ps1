@@ -17,6 +17,7 @@
       erp-sim          ERP Simulator               (default port 4174)
       equipment-sim    Equipment Simulator         (default port 4175)
       wip-client       WIP Client                  (default port 4177)
+      inv-client       Inventory Client            (default port 4178)
 
 .PARAMETER Port
     Optional. Override the preview server port.
@@ -89,6 +90,7 @@ ARGUMENTS
                                      erp-sim         ERP Simulator          (port 4174)
                                      equipment-sim   Equipment Simulator    (port 4175)
                                      wip-client      WIP Client             (port 4177)
+                                     inv-client      Inventory Client       (port 4178)
 
 OPTIONS
   -Port       NUM   Override the Vite preview server port.
@@ -104,6 +106,7 @@ EXAMPLES
   .\run-client-production.ps1 rt-client -Port 4000
   .\run-client-production.ps1 rt-client -ServerUrl http://localhost:8083
   .\run-client-production.ps1 erp-sim -Build
+  .\run-client-production.ps1 inv-client
   .un-client-production.ps1 equipment-sim
   .un-client-production.ps1 wip-client -Tracking lot
 
@@ -124,11 +127,12 @@ $clientMap = @{
     "erp-sim"        = @{ Dir = "clients\erp_simulator";       DefaultPort = 4174; Label = "ERP Simulator" }
     "equipment-sim"  = @{ Dir = "clients\equipment_simulator"; DefaultPort = 4175; Label = "Equipment Simulator" }
     "wip-client"     = @{ Dir = "clients\wip_client";          DefaultPort = 4177; Label = "WIP Client" }
+    "inv-client"     = @{ Dir = "clients\inv_client";          DefaultPort = 4178; Label = "Inventory Client" }
 }
 
 $key = $Client.ToLower()
 if (-not $clientMap.ContainsKey($key)) {
-    Write-Error "Unknown client '$Client'.`nValid options: dt-client, rt-client, erp-sim, equipment-sim, wip-client`nRun .\run-client-production.ps1 -Help for usage."
+    Write-Error "Unknown client '$Client'.`nValid options: dt-client, rt-client, erp-sim, equipment-sim, wip-client, inv-client`nRun .\run-client-production.ps1 -Help for usage."
     exit 1
 }
 

@@ -551,8 +551,8 @@ fi
 if [[ "$SKIP_CLIENTS" == "false" ]]; then
     step "Step 8/8 — Installing npm dependencies for browser clients"
 
-    declare -a CLIENT_NAMES=("Design-Time client" "Run-Time client" "ERP Simulator" "Equipment Simulator")
-    declare -a CLIENT_DIRS=("clients/design_time" "clients/run_time" "clients/erp_simulator" "clients/equipment_simulator")
+    declare -a CLIENT_NAMES=("Design-Time client" "Run-Time client" "ERP Simulator" "Equipment Simulator" "WIP client" "Inventory client")
+    declare -a CLIENT_DIRS=("clients/design_time" "clients/run_time" "clients/erp_simulator" "clients/equipment_simulator" "clients/wip_client" "clients/inv_client")
 
     for i in "${!CLIENT_NAMES[@]}"; do
         name="${CLIENT_NAMES[$i]}"

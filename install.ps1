@@ -36,7 +36,7 @@
     any environment reachable from a network.
 
 .PARAMETER SkipClients
-    Skip npm install for the four browser client applications.
+    Skip npm install for the six browser client applications.
 
 .PARAMETER SkipMigrations
     Skip Alembic migrations.  Use when the schema is already at the correct
@@ -546,7 +546,9 @@ if (-not $SkipClients) {
         [PSCustomObject]@{ Name = "Design-Time client";        Dir = "clients\design_time" },
         [PSCustomObject]@{ Name = "Run-Time client";           Dir = "clients\run_time" },
         [PSCustomObject]@{ Name = "ERP Simulator";             Dir = "clients\erp_simulator" },
-        [PSCustomObject]@{ Name = "Equipment Simulator";       Dir = "clients\equipment_simulator" }
+        [PSCustomObject]@{ Name = "Equipment Simulator";       Dir = "clients\equipment_simulator" },
+        [PSCustomObject]@{ Name = "WIP client";               Dir = "clients\wip_client" },
+        [PSCustomObject]@{ Name = "Inventory client";         Dir = "clients\inv_client" }
     )
 
     foreach ($c in $clients) {
@@ -556,9 +558,12 @@ if (-not $SkipClients) {
             Push-Location $clientDir
             try {
                 npm install --silent
+                if ($LASTEXITCODE -ne 0) {
+                    Fail "$($c.Name) npm install failed (exit code $LASTEXITCODE)."
+                }
                 Write-Ok "$($c.Name) ready."
             } catch {
-                Write-Warn "$($c.Name) npm install failed: $_"
+                Fail "$($c.Name) npm install failed: $_"
             } finally {
                 Pop-Location
             }

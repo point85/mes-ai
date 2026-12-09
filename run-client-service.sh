@@ -2,7 +2,8 @@
 # run-client-service.sh — Manage a MES AI Vite client as a systemd service.
 #
 # Installs, uninstalls, starts, stops, restarts, or queries the status of
-# a MES AI Vite client (dt-client, rt-client, erp-sim, or equipment-sim)
+# a MES AI Vite client (dt-client, rt-client, erp-sim, equipment-sim,
+# wip-client, or inv-client)
 # as a systemd unit. All runtime parameters are read from a configuration
 # file so that nothing sensitive appears on the command line.
 #
@@ -53,6 +54,7 @@ OPTIONS
 EXAMPLES
   sudo ./run-client-service.sh install
   sudo ./run-client-service.sh install --config ./dt-service.conf
+  sudo ./run-client-service.sh install --config ./inv-service.conf
   sudo ./run-client-service.sh start
        ./run-client-service.sh status
   sudo ./run-client-service.sh uninstall
@@ -167,9 +169,14 @@ resolve_client() {
             DEFAULT_PORT=5177
             CLIENT_LABEL="WIP Client"
             ;;
+        inv-client)
+            CLIENT_DIR="$SCRIPT_DIR/clients/inv_client"
+            DEFAULT_PORT=5178
+            CLIENT_LABEL="Inventory Client"
+            ;;
         *)
             write_fatal "Unknown Client '$client_key'.
-Valid values: dt-client, rt-client, erp-sim, equipment-sim, wip-client"
+Valid values: dt-client, rt-client, erp-sim, equipment-sim, wip-client, inv-client"
             ;;
     esac
 }

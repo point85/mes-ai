@@ -4,7 +4,8 @@
 
 .DESCRIPTION
     Installs, uninstalls, starts, stops, restarts, or queries the status of
-    a MES AI Vite client (dt-client, rt-client, erp-sim, or equipment-sim)
+    a MES AI Vite client (dt-client, rt-client, erp-sim, equipment-sim,
+    wip-client, or inv-client)
     as a native Windows service, serving the production dist/ build via
     'vite preview'.  NSSM is checked for and installed automatically when needed.
 
@@ -69,6 +70,7 @@ $ClientMap = @{
     "erp-sim"        = @{ Dir = "clients\erp_simulator";       DefaultPort = 4174; Label = "ERP Simulator" }
     "equipment-sim"  = @{ Dir = "clients\equipment_simulator"; DefaultPort = 4175; Label = "Equipment Simulator" }
     "wip-client"     = @{ Dir = "clients\wip_client";          DefaultPort = 4177; Label = "WIP Client" }
+    "inv-client"     = @{ Dir = "clients\inv_client";          DefaultPort = 4178; Label = "Inventory Client" }
 }
 
 # ── Config parsing ────────────────────────────────────────────────────────────
@@ -214,7 +216,7 @@ function Resolve-ClientInfo {
     param([hashtable]$Cfg)
     $clientKey = (Get-CfgValue $Cfg "Client" "rt-client").ToLower()
     if (-not $ClientMap.ContainsKey($clientKey)) {
-        Write-Fatal "Unknown Client '$clientKey'.`nValid values: dt-client, rt-client, erp-sim, equipment-sim, wip-client"
+        Write-Fatal "Unknown Client '$clientKey'.`nValid values: dt-client, rt-client, erp-sim, equipment-sim, wip-client, inv-client"
     }
     return $ClientMap[$clientKey]
 }
@@ -243,11 +245,12 @@ if ($Action -eq "") {
     Write-Host "NOTES" -ForegroundColor Yellow
     Write-Host "  The client dist/ folder must exist before installing."
     Write-Host "  Build it first:  .\run-client-production.ps1 <client> -Build"
-    Write-Host "  Default ports are offset by -1000 from dev (4173/4174/4175/4176)."
+    Write-Host "  Default ports are offset by -1000 from dev (4173-4178)."
     Write-Host ""
     Write-Host "EXAMPLES" -ForegroundColor Yellow
     Write-Host "  .\run-client-service-production.ps1 install"
     Write-Host "  .\run-client-service-production.ps1 install -ConfigFile .\dt-service.conf"
+    Write-Host "  .\run-client-service-production.ps1 install -ConfigFile .\inv-service.conf"
     Write-Host "  .\run-client-service-production.ps1 start"
     Write-Host "  .\run-client-service-production.ps1 status"
     Write-Host "  .\run-client-service-production.ps1 uninstall"

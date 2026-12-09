@@ -154,6 +154,8 @@ This matters because manufacturing implementations are rarely identical. Site-sp
 
 MES AI is developed as a multi-application workspace. The server runs as a FastAPI service, and each client runs as its own Vite application during development. In local workflows, simulators and user clients can be launched independently against the same server instance. This makes it straightforward to test design-time configuration, runtime execution, ERP release flows, and equipment-facing behavior side by side.
 
+The installers set up dependencies for all six clients. To run the inventory client as a service, use `inv-service.conf` with the development or production service launcher. Its blank port selects 5178 for development or 4178 for production; use different service names if running both.
+
 The default persistence model is PostgreSQL, with schema management handled through Alembic migrations and environment-driven configuration on the server side. SQL Server and Oracle are also supported for teams that need those platforms.
 
 ## Development Approach

@@ -25,7 +25,7 @@ CLIENT=""
 PORT=0
 SERVER_URL=""
 DO_BUILD=0
-TRACKING=\
+TRACKING=""
 
 # ---------------------------------------------------------------------------
 # Help
@@ -43,6 +43,7 @@ ARGUMENTS
                                      erp-sim         ERP Simulator          (port 4174)
                                      equipment-sim   Equipment Simulator    (port 4175)
                                     wip-client      WIP Client              (port 4177)
+                                    inv-client      Inventory Client        (port 4178)
 
 OPTIONS
   --port       NUM   Override the Vite preview server port.
@@ -60,6 +61,7 @@ EXAMPLES
   ./run-client-production.sh erp-sim --build
   ./run-client-production.sh equipment-sim
   ./run-client-production.sh wip-client --tracking lot
+  ./run-client-production.sh inv-client
 
 EOF
 }
@@ -155,6 +157,11 @@ case "$CLIENT_LOWER" in
         DEFAULT_PORT=4177
         LABEL="WIP Client"
         ;;
+    inv-client)
+        CLIENT_DIR="$SCRIPT_DIR/clients/inv_client"
+        DEFAULT_PORT=4178
+        LABEL="Inventory Client"
+        ;;
     "")
         echo "Error: Client argument is required." >&2
         show_help
@@ -162,7 +169,7 @@ case "$CLIENT_LOWER" in
         ;;
     *)
         echo "Error: Unknown client '$CLIENT'." >&2
-        echo "Valid options: dt-client, rt-client, erp-sim, equipment-sim, wip-client" >&2
+        echo "Valid options: dt-client, rt-client, erp-sim, equipment-sim, wip-client, inv-client" >&2
         exit 1
         ;;
 esac
@@ -174,7 +181,15 @@ fi
 EFFECTIVE_SERVER_URL="${SERVER_URL:-http://localhost:8082}"
 
 # Validate tracking type (wip-client program argument 1)
-TRACKING_LOWER="$(echo "$TRACKING" | tr 
+TRACKING_LOWER="$(echo "$TRACKING" | tr '[:upper:]' '[:lower:]')"
+case "$TRACKING_LOWER" in
+    ""|lot|unit) ;;
+    *)
+        echo "Error: Invalid tracking '$TRACKING'. Valid values: lot, unit." >&2
+        exit 1
+        ;;
+esac
+export WIP_TRACKING="$TRACKING_LOWER"
 
 if [[ ! -d "$CLIENT_DIR" ]]; then
     echo "Error: Client directory not found: $CLIENT_DIR" >&2

@@ -4,7 +4,8 @@
 
 .DESCRIPTION
     Installs, uninstalls, starts, stops, restarts, or queries the status of
-    a MES AI Vite client (dt-client, rt-client, erp-sim, or equipment-sim)
+    a MES AI Vite client (dt-client, rt-client, erp-sim, equipment-sim,
+    wip-client, or inv-client)
     as a native Windows service.  NSSM is checked for and installed
     automatically when needed.
 
@@ -65,6 +66,7 @@ $ClientMap = @{
     "erp-sim"        = @{ Dir = "clients\erp_simulator";      DefaultPort = 5174; Label = "ERP Simulator" }
     "equipment-sim"  = @{ Dir = "clients\equipment_simulator"; DefaultPort = 5175; Label = "Equipment Simulator" }
     "wip-client"     = @{ Dir = "clients\wip_client";        DefaultPort = 5177; Label = "WIP Client" }
+    "inv-client"     = @{ Dir = "clients\inv_client";        DefaultPort = 5178; Label = "Inventory Client" }
 }
 
 # ── Config parsing ────────────────────────────────────────────────────────────
@@ -210,7 +212,7 @@ function Resolve-ClientInfo {
     param([hashtable]$Cfg)
     $clientKey = (Get-CfgValue $Cfg "Client" "rt-client").ToLower()
     if (-not $ClientMap.ContainsKey($clientKey)) {
-        Write-Fatal "Unknown Client '$clientKey'.`nValid values: dt-client, rt-client, erp-sim, equipment-sim, wip-client"
+        Write-Fatal "Unknown Client '$clientKey'.`nValid values: dt-client, rt-client, erp-sim, equipment-sim, wip-client, inv-client"
     }
     return $ClientMap[$clientKey]
 }
@@ -239,6 +241,7 @@ if ($Action -eq "") {
     Write-Host "EXAMPLES" -ForegroundColor Yellow
     Write-Host "  .\run-client-service.ps1 install"
     Write-Host "  .\run-client-service.ps1 install -ConfigFile .\dt-service.conf"
+    Write-Host "  .\run-client-service.ps1 install -ConfigFile .\inv-service.conf"
     Write-Host "  .\run-client-service.ps1 start"
     Write-Host "  .\run-client-service.ps1 status"
     Write-Host "  .\run-client-service.ps1 uninstall"
