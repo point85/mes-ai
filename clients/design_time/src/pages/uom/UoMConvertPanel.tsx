@@ -11,21 +11,8 @@
 import { useMemo, useState } from "react";
 import { useConvertUoM } from "../../hooks/useUoM";
 import type { UoM, ConversionResult } from "../../types";
-import { UOM_TYPES } from "../../types";
+import { UOM_TYPES, UOM_TYPE_LABELS } from "../../types";
 import { ArrowsRightLeftIcon } from "@heroicons/react/24/outline";
-
-const TYPE_LABELS: Record<string, string> = {
-  mass: "Mass",
-  length: "Length",
-  time: "Time",
-  temperature: "Temperature",
-  electrical: "Electrical",
-  force: "Force",
-  amount_of_substance: "Amount of Substance",
-  luminous_intensity: "Luminous Intensity",
-  count: "Count",
-  custom: "Custom",
-};
 
 interface Props {
   uoms: UoM[];
@@ -141,7 +128,7 @@ export default function UoMConvertPanel({ uoms }: Props) {
           >
             <option value="">All types</option>
             {UOM_TYPES.map((t) => (
-              <option key={t} value={t}>{TYPE_LABELS[t] ?? t}</option>
+              <option key={t} value={t}>{UOM_TYPE_LABELS[t] ?? t}</option>
             ))}
           </select>
         </div>

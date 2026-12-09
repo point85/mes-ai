@@ -13,8 +13,73 @@ from __future__ import annotations
 import time
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
-from mes.framework.auth.service import AuthService
+from mes.adapters.erp.routes import router as erp_router
+from mes.config import Settings
+from mes.config import settings
+from mes.framework.api.exceptions import register_exception_handlers
+from mes.framework.events.gateway import router as events_router
+from mes.framework.auth.service import AuthService, DEFAULT_ROLES
+
+
+def test_auth_mode_defaults_to_none(monkeypatch):
+    monkeypatch.delenv("MES_AUTH_MODE", raising=False)
+    assert Settings(_env_file=None).AUTH_MODE == "none"
+
+
+def test_operator_role_includes_runtime_and_inventory_permissions():
+    permissions = set(DEFAULT_ROLES["operator"]["permissions"])
+    assert {
+        "data.read",
+        "data.collect",
+        "inventory.read",
+        "inventory.create",
+        "inventory.update",
+        "inventory.consume",
+    } <= permissions
+
+
+def test_integration_role_grants_erp_routes():
+    permissions = DEFAULT_ROLES["integration"]["permissions"]
+    assert AuthService.check_permission(permissions, "erp.integration") is True
+
+
+def test_erp_routes_require_authentication(monkeypatch):
+    monkeypatch.setattr(settings, "AUTH_MODE", "local")
+    app = FastAPI()
+    register_exception_handlers(app)
+    app.include_router(erp_router)
+
+    response = TestClient(app).get("/api/v1/erp/health")
+
+    assert response.status_code == 401
+
+
+def test_event_websocket_requires_authentication(monkeypatch):
+    monkeypatch.setattr(settings, "AUTH_MODE", "local")
+    app = FastAPI()
+    app.include_router(events_router)
+    client = TestClient(app)
+
+    with client.websocket_connect("/api/v1/events/ws") as websocket:
+        websocket.send_json({"action": "subscribe", "topics": ["*"]})
+        with pytest.raises(WebSocketDisconnect) as disconnect:
+            websocket.receive_json()
+
+    assert disconnect.value.code == 4401
+
+
+def test_event_websocket_allows_anonymous_access_in_none_mode(monkeypatch):
+    monkeypatch.setattr(settings, "AUTH_MODE", "none")
+    app = FastAPI()
+    app.include_router(events_router)
+
+    with TestClient(app).websocket_connect("/api/v1/events/ws") as websocket:
+        websocket.send_json({"action": "subscribe", "topics": ["wip.*"]})
+        assert websocket.receive_json()["status"] == "subscribed"
 
 
 # --- Password hashing tests ---

@@ -29,6 +29,7 @@ from mes.adapters.erp.dtos import (
     ProcessRouteDTO,
     ProductDefinitionDTO,
     OperationsRequestDTO,
+    SupplierDTO,
     QualityResultReport,
     RouteStepDTO,
     ScrapReport,
@@ -103,6 +104,21 @@ class TestMaterialDefinitionDTO:
         assert dto.material_type == "raw"
         assert dto.uom == "EA"
         assert dto.shelf_life_days is None
+
+
+class TestSupplierDTO:
+    def test_supplier_identity_and_description(self):
+        supplier = SupplierDTO(
+            external_id="SUP-10",
+            name="Acme Inc.",
+            description="Raw materials",
+        )
+        assert supplier.external_id == "SUP-10"
+        assert supplier.description == "Raw materials"
+
+    def test_requires_native_identifier(self):
+        with pytest.raises(ValidationError):
+            SupplierDTO(external_id="", name="Acme Inc.")
 
 
 class TestProductDefinitionDTO:
@@ -275,6 +291,11 @@ class TestMockERPInboundAdapter:
         mats = await adapter.sync_materials()
         assert len(mats) == 4
         assert all(isinstance(m, MaterialDefinitionDTO) for m in mats)
+
+    @pytest.mark.asyncio
+    async def test_sync_suppliers_is_empty_for_mock(self, adapter):
+        await adapter.connect()
+        assert await adapter.sync_suppliers() == []
 
     @pytest.mark.asyncio
     async def test_sync_products(self, adapter):

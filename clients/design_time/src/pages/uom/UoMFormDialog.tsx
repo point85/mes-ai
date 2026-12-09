@@ -16,26 +16,13 @@ import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 import { useCreateUoM, useUpdateUoM, useUoMs } from "../../hooks/useUoM";
 import type { UoM, UoMClass } from "../../types";
-import { UOM_TYPES, UOM_CLASSES } from "../../types";
+import { UOM_TYPES, UOM_CLASSES, UOM_TYPE_LABELS } from "../../types";
 
 const CLASS_LABELS: Record<UoMClass, string> = {
   scalar: "Scalar",
   quotient: "Quotient (÷)",
   product: "Product (×)",
   power: "Power (^)",
-};
-
-const TYPE_LABELS: Record<string, string> = {
-  mass: "Mass",
-  length: "Length",
-  time: "Time",
-  temperature: "Temperature",
-  electrical: "Electrical",
-  force: "Force",
-  amount_of_substance: "Amount of Substance",
-  luminous_intensity: "Luminous Intensity",
-  count: "Count",
-  custom: "Custom",
 };
 
 const uomSchema = z
@@ -118,7 +105,7 @@ function ComponentSelector({
         >
           <option value="">Any type</option>
           {UOM_TYPES.map((t) => (
-            <option key={t} value={t}>{TYPE_LABELS[t]}</option>
+            <option key={t} value={t}>{UOM_TYPE_LABELS[t]}</option>
           ))}
         </select>
         {noUnitsForType && (
@@ -328,7 +315,7 @@ export default function UoMFormDialog({ uom, onClose }: Props) {
               >
                 <option value="">Select type…</option>
                 {UOM_TYPES.map((t) => (
-                  <option key={t} value={t}>{TYPE_LABELS[t]}</option>
+                  <option key={t} value={t}>{UOM_TYPE_LABELS[t]}</option>
                 ))}
               </select>
               {errors.uom_type && (

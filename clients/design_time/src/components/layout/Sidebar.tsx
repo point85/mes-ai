@@ -29,6 +29,7 @@ import {
   CpuChipIcon,
   ArrowDownTrayIcon,
   ArrowUpTrayIcon,
+  TruckIcon,
 } from "@heroicons/react/24/outline";
 import HelpDialog, { type HelpTopic } from "../HelpDialog";
 import AboutDialog from "../AboutDialog";
@@ -83,6 +84,8 @@ export default function Sidebar() {
         { label: "Routes", to: "/routes", icon: QueueListIcon, helpTopic: "routes" as HelpTopic },
         { label: "Dispositions", to: "/dispositions", icon: TagIcon, helpTopic: "dispositions" as HelpTopic },
         { label: "Materials", to: "/materials", icon: BeakerIcon, helpTopic: "materials" as HelpTopic },
+        { label: "Suppliers", to: "/suppliers", icon: TruckIcon, helpTopic: "suppliers" as HelpTopic },
+        { label: "Sampling Plans", to: "/sampling-plans", icon: ClipboardDocumentListIcon, helpTopic: "samplingPlans" as HelpTopic },
       ],
     },
     {

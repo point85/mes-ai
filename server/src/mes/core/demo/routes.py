@@ -1,8 +1,10 @@
 """
 DEMO: REST endpoints for seeding demonstration scenarios.
 
-POST /api/v1/demo/seed-cpg-erp   → seed ERP-side data (materials, product, BOM, route, orders)
+POST /api/v1/demo/seed-cpg-erp   → seed ERP-side data (materials, suppliers, product, BOM, route, orders)
 POST /api/v1/demo/seed-cpg-plant → seed plant-side data (site, area, line, work cells, equipment)
+POST /api/v1/demo/seed-electronics-erp → seed SMT materials, suppliers, product, BOM, route, orders
+POST /api/v1/demo/seed-pharma-erp → seed pharmaceutical materials, suppliers, product, BOM, route, orders
 """
 
 from __future__ import annotations
@@ -30,8 +32,8 @@ async def seed_cpg_erp(session: AsyncSession = Depends(get_db_session)):
     """
     One-click seed: create all ERP-side CPG demo data.
 
-    Creates materials, product definition, BOM, process route with
-    graph-based step transitions, step parameters (recipe),
+    Creates materials, supplier records and material links, product definition,
+    BOM, process route with graph-based step transitions, step parameters (recipe),
     data collection definitions, quality test, and production orders.
     """
     summary = await seed_erp_data(session)
@@ -60,8 +62,8 @@ async def seed_electronics_erp(session: AsyncSession = Depends(get_db_session)):
     """
     One-click seed: create all ERP-side Electronics demo data.
 
-    Creates materials, product definition, BOM, process route with
-    graph-based step transitions (AOI rework loop, MRB escalation),
+    Creates materials, supplier records and material links, product definition,
+    BOM, process route with graph-based step transitions (AOI rework loop, MRB escalation),
     step parameters, data collection definitions, quality test (FCT),
     and production orders with serial number templates.
     """
@@ -92,8 +94,8 @@ async def seed_pharma_erp(session: AsyncSession = Depends(get_db_session)):
     """
     One-click seed: create all ERP-side Pharma demo data.
 
-    Creates materials, product definition, BOM, process route with
-    12 steps (dispensing → wet granulation → drying → milling → blending →
+    Creates materials, supplier records and material links, product definition,
+    BOM, process route with 12 steps (dispensing → wet granulation → drying → milling → blending →
     compression → IPC check → film coating → release testing → packaging,
     plus rework and MRB branches), step parameters (CPP/CQA recipe specs),
     data collection definitions, and a batch-release quality test.

@@ -22,6 +22,7 @@ from mes.adapters.erp.dtos import (
     ProcessRouteDTO,
     ProductDefinitionDTO,
     OperationsRequestDTO,
+    SupplierDTO,
     WorkCellDTO,
 )
 from mes.adapters.erp.interfaces import ERPInboundAdapter, ERPOutboundAdapter
@@ -97,6 +98,17 @@ class SAPS4HANAInboundAdapter(ERPInboundAdapter):
             filter_expr=filter_expr,
         )
         return [self._transform.to_material(m) for m in raw_materials]
+
+    async def sync_suppliers(
+        self, since: datetime | None = None,
+    ) -> list[SupplierDTO]:
+        """Fetch supplier master records from SAP."""
+        filter_expr = f"LastChangeDateTime gt {since.isoformat()}" if since else None
+        raw_suppliers = await self._client.get_list(
+            sap_settings.SAP_SUPPLIER_PATH,
+            filter_expr=filter_expr,
+        )
+        return [self._transform.to_supplier(supplier) for supplier in raw_suppliers]
 
     async def sync_products(
         self, since: datetime | None = None,

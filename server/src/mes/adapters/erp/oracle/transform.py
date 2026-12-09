@@ -28,6 +28,7 @@ from mes.adapters.erp.dtos import (
     ProductDefinitionDTO,
     OperationsRequestDTO,
     RouteStepDTO,
+    SupplierDTO,
     WorkCellDTO,
 )
 from mes.adapters.erp.interfaces import ERPTransformLayer
@@ -82,6 +83,26 @@ class OracleTransformLayer(ERPTransformLayer):
                 "oracle_org_code": erp_data.get("OrganizationCode", ""),
                 "oracle_item_id": erp_data.get("InventoryItemId", ""),
             },
+        )
+
+    def to_supplier(self, erp_data: dict[str, Any]) -> SupplierDTO:
+        """Map Oracle supplier fields to SupplierDTO."""
+        external_id = (
+            erp_data.get("SupplierId")
+            or erp_data.get("SupplierNumber")
+            or erp_data.get("Supplier")
+            or ""
+        )
+        name = (
+            erp_data.get("SupplierName")
+            or erp_data.get("Supplier")
+            or erp_data.get("SupplierNumber")
+            or ""
+        )
+        return SupplierDTO(
+            external_id=str(external_id),
+            name=str(name),
+            description=erp_data.get("SupplierDescription"),
         )
 
     def to_product(self, erp_data: dict[str, Any]) -> ProductDefinitionDTO:

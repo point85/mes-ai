@@ -25,6 +25,7 @@ from mes.adapters.erp.dtos import (
     ProcessRouteDTO,
     ProductDefinitionDTO,
     OperationsRequestDTO,
+    SupplierDTO,
     WorkCellDTO,
 )
 from mes.adapters.erp.sap_s4hana.config import SAPSettings
@@ -153,6 +154,30 @@ class TestSAPTransformMaterial:
         dto = self.tf.to_material(sap_data)
         assert dto.code == "MAT-001"
         assert dto.material_type == "finished"
+
+
+class TestSAPTransformSupplier:
+    def setup_method(self):
+        self.tf = SAPS4HANATransformLayer()
+
+    def test_maps_supplier_business_partner_fields(self):
+        dto = self.tf.to_supplier({
+            "Supplier": "0000100042",
+            "SupplierName": "Acme Inc.",
+            "SupplierDescription": "Raw materials",
+        })
+        assert isinstance(dto, SupplierDTO)
+        assert dto.external_id == "0000100042"
+        assert dto.name == "Acme Inc."
+        assert dto.description == "Raw materials"
+
+    def test_business_partner_fallback_fields(self):
+        dto = self.tf.to_supplier({
+            "BusinessPartner": "BP-42",
+            "OrganizationBPName1": "Acme",
+        })
+        assert dto.external_id == "BP-42"
+        assert dto.name == "Acme"
 
 
 class TestSAPTransformProduct:
@@ -495,6 +520,20 @@ class TestSAPSettings:
 
 
 class TestSAPClientHeaders:
+    @pytest.mark.asyncio()
+    async def test_get_list_supports_odata_v2_supplier_payload(self):
+        from mes.adapters.erp.sap_s4hana.client import SAPS4HANAClient
+
+        client = SAPS4HANAClient()
+        client._request = AsyncMock(return_value={
+            "d": {
+                "results": [{"Supplier": "0000100042"}],
+                "__next": None,
+            },
+        })
+        results = await client.get_list("suppliers")
+        assert results == [{"Supplier": "0000100042"}]
+
     def test_oauth2_header(self):
         from mes.adapters.erp.sap_s4hana.client import SAPS4HANAClient
 
@@ -602,6 +641,21 @@ class TestSAPInboundAdapter:
         assert len(materials) == 1
         assert materials[0].code == "RM-STEEL"
         assert materials[0].material_type == "raw"
+
+    @pytest.mark.asyncio()
+    async def test_sync_suppliers(self, adapter):
+        adapter._client.get_list = AsyncMock(return_value=[
+            {
+                "Supplier": "0000100042",
+                "SupplierName": "Acme",
+                "SupplierDescription": "Steel",
+            },
+        ])
+        suppliers = await adapter.sync_suppliers()
+        assert suppliers == [
+            SupplierDTO(external_id="0000100042", name="Acme", description="Steel"),
+        ]
+        assert adapter._client.get_list.call_args.args[0]
 
     @pytest.mark.asyncio()
     async def test_sync_products(self, adapter):

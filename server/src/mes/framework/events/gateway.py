@@ -16,9 +16,14 @@ import asyncio
 import fnmatch
 import logging
 from typing import Any
+from uuid import UUID
 
+import jwt
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from mes.config import settings
+from mes.framework.auth.service import AuthService
+from mes.framework.db import async_session_factory
 from .bus import event_bus
 from .schema import MESEvent
 
@@ -41,8 +46,9 @@ class _ConnectionManager:
     def active_count(self) -> int:
         return len(self._connections)
 
-    async def connect(self, ws: WebSocket) -> None:
-        await ws.accept()
+    async def connect(self, ws: WebSocket, *, accepted: bool = False) -> None:
+        if not accepted:
+            await ws.accept()
         self._connections[ws] = set()
         self._ensure_bus_subscription()
         logger.info("WebSocket client connected (%d active)", self.active_count)
@@ -97,6 +103,19 @@ class _ConnectionManager:
 _manager = _ConnectionManager()
 
 
+async def _valid_access_token(token: str) -> bool:
+    try:
+        payload = AuthService.decode_token(token)
+        if payload.get("type") != "access" or not payload.get("sub"):
+            return False
+        user_id = UUID(payload["sub"])
+    except (jwt.InvalidTokenError, ValueError, TypeError):
+        return False
+
+    async with async_session_factory() as session:
+        return await AuthService.get_user_by_id(session, user_id) is not None
+
+
 def get_connection_manager() -> _ConnectionManager:
     """Return the module-level connection manager (for health/status)."""
     return _manager
@@ -117,7 +136,25 @@ async def event_stream(ws: WebSocket) -> None:
     The server sends MESEvent JSON payloads whenever an event is published
     on the in-process event bus.
     """
-    await _manager.connect(ws)
+    await ws.accept()
+    if settings.AUTH_MODE != "none":
+        try:
+            message = await asyncio.wait_for(ws.receive_json(), timeout=10)
+        except (asyncio.TimeoutError, ValueError):
+            await ws.close(code=4401, reason="Authentication required")
+            return
+        token = message.get("token") if isinstance(message, dict) else None
+        if (
+            not isinstance(message, dict)
+            or message.get("action") != "authenticate"
+            or not isinstance(token, str)
+            or not await _valid_access_token(token)
+        ):
+            await ws.close(code=4401, reason="Invalid authentication token")
+            return
+        await ws.send_json({"status": "authenticated"})
+
+    await _manager.connect(ws, accepted=True)
     try:
         while True:
             data: dict[str, Any] = await ws.receive_json()
@@ -132,3 +169,4 @@ async def event_stream(ws: WebSocket) -> None:
         _manager.disconnect(ws)
     except Exception:
         _manager.disconnect(ws)
+        raise

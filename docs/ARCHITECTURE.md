@@ -21,6 +21,7 @@ This document is the authoritative technical reference for the MES AI platform. 
    - 9.4 [Built-in Protocol Plugins](#94-built-in-protocol-plugins)
    - 9.5 [Native SDK Bridge Pattern](#95-native-sdk-bridge-pattern)
    - 9.6 [Kafka Java Bridge — Reference Implementation](#96-kafka-java-bridge--reference-implementation)
+   - 9.7 [Sampling Plans](#97-sampling-plans)
 10. [Logging](#10-logging)
 11. [Authentication and Authorization](#11-authentication-and-authorization)
 12. [Configuration Reference](#12-configuration-reference)
@@ -108,19 +109,23 @@ Domain modules: `wip`, `operations`, `dispatch`, `material`, `physical_model`, `
 
 ### 4.1 Design-Time Client (`clients/design_time/`)
 
-Manages configuration-heavy workflows: products, routes, dispositions, equipment, plugins, user administration, and server settings. This is the only client with full authentication support — it implements the `AuthContext`, `AuthGuard`, login page, and JWT token lifecycle (see §11.5).
+Manages configuration-heavy workflows: products, routes, dispositions, equipment, plugins, user administration, and server settings. It retains the full authentication administration workflow and local sign-in entry point.
 
 ### 4.2 Runtime Client (`clients/run_time/`)
 
-Shop-floor execution: WIP creation and step processing, dispatch decisions, inventory movements, hold and disposition handling. Subscribes to the WebSocket event stream for near-real-time updates. Makes unauthenticated requests to the server; `AUTH_MODE` does not affect this client.
+Shop-floor execution: WIP creation and step processing, dispatch decisions, inventory movements, hold and disposition handling. Subscribes to the WebSocket event stream for near-real-time updates. When `AUTH_MODE=local`, operators sign in with their MES user accounts; API calls attach JWTs and refresh expired access tokens. The WebSocket authenticates with the access token before subscribing. With the default `AUTH_MODE=none`, no sign-in is required.
 
-### 4.3 ERP Simulator (`clients/erp_simulator/`)
+### 4.3 WIP and Inventory Clients (`clients/wip_client/`, `clients/inv_client/`)
 
-Exercises inbound planning and order-release scenarios and outbound reporting touch points without a real ERP connection. Sends a custom `X-MES-ERP-PLUGIN` header. The `/api/v1/erp/*` routes it calls carry no auth guards; `AUTH_MODE` does not affect this client.
+These focused operator clients use the same local-user JWT login and refresh flow as the runtime client. Authenticated requests carry a Bearer access token, and expired tokens are refreshed automatically.
 
-### 4.4 Equipment Simulator (`clients/equipment_simulator/`)
+### 4.4 ERP Simulator (`clients/erp_simulator/`)
 
-Mimics equipment interactions for development and integration testing of equipment-facing workflows. Makes unauthenticated requests; `AUTH_MODE` does not affect this client.
+Exercises inbound planning and order-release scenarios and outbound reporting touch points without a real ERP connection. Sends a custom `X-MES-ERP-PLUGIN` header and authenticates its `/api/v1/erp/*` requests with a MES user assigned the `integration` role.
+
+### 4.5 Equipment Simulator (`clients/equipment_simulator/`)
+
+Mimics equipment interactions for development and integration testing of equipment-facing workflows.
 
 ---
 
@@ -150,6 +155,7 @@ All routes are versioned under `/api/v1/`. The OpenAPI spec is available at `/do
 | `/api/v1/dispatch/` | Dispatch strategies and evaluation |
 | `/api/v1/sites/`, `/api/v1/areas/`, `/api/v1/work-cells/`, `/api/v1/equipment/`, `/api/v1/equipment-classes/` | Physical model and equipment |
 | `/api/v1/materials/` | Material definitions |
+| `/api/v1/suppliers/` | Supplier master records associated with materials and received material lots |
 | `/api/v1/storage-locations/`, `/api/v1/inventory/` | Inventory balances and transactions |
 | `/api/v1/uom/` | Units of measure |
 | `/api/v1/dispositions/`, `/api/v1/operations-definitions/`, `/api/v1/process-segments/` | Product definitions and routings |
@@ -163,6 +169,8 @@ All routes are versioned under `/api/v1/`. The OpenAPI spec is available at `/do
 | `/api/v1/events/ws` | WebSocket event stream |
 | `/api/v1/demo/` | Demo data seeding (development only) |
 | `/health` | Server health and current auth mode |
+
+`POST /api/v1/erp/sync/suppliers` upserts supplier records by ERP source and native supplier ID. The design-time client supports supplier CRUD and material supplier assignment. Materials and suppliers have a many-to-many relationship, with an optional preferred supplier on each material; received material lots reference the normalized supplier record. Suppliers assigned to a material or receipt lot cannot be deleted.
 
 ### 6.2 Dashboard Analytics
 
@@ -392,7 +400,7 @@ Defined in `ExtensionPointType` (`server/src/mes/framework/plugin/base.py`):
 |----------------|----------|-------------|
 | `equipment_driver` | `EQUIPMENT_DRIVER` | Reads/writes tags and equipment state via a protocol (OPC-UA, Modbus, MQTT, …) |
 | `equipment_state_model` | `EQUIPMENT_STATE_MODEL` | Defines a state machine (e.g. PackML, SEMI E10) and transition rules |
-| `erp_inbound` | `ERP_INBOUND` | Ingests production orders, materials, BOMs from an ERP |
+| `erp_inbound` | `ERP_INBOUND` | Ingests production orders, materials, suppliers, BOMs from an ERP |
 | `erp_outbound` | `ERP_OUTBOUND` | Reports completions, consumption, and quality to an ERP |
 | `test_equipment` | `TEST_EQUIPMENT` | Receives test results from lab or inline test systems |
 | `dispatch_strategy` | `DISPATCH_STRATEGY` | Custom WIP routing / dispatch algorithm |
@@ -606,6 +614,126 @@ The `NativeSdkBridgePlugin` base class, subprocess monitor, and health-poll logi
 
 ---
 
+### 9.7 Sampling Plans
+
+Evaluating acceptance sampling plans requires computing the **Operating Characteristic (OC) curve**—which maps a lot's true fraction defective ($p$) to its probability of acceptance ($P_a$)—and solving for the sample size ($n$) and acceptance criteria ($c$ or $k$).
+
+### 1. Attribute Sampling Plans (Pass/Fail)
+
+For an attribute plan defined by lot size $N$, sample size $n$, and acceptance number $c$ (where $Ac = c$ and $Re = c + 1$):
+
+#### Exact OC Curve: Hypergeometric Distribution
+
+Used when sampling without replacement from a finite lot ($n/N > 0.10$). Let $D = \lfloor N \cdot p \rfloor$ be the total number of defective items in the lot:
+
+$$P_a(p) = \sum_{d=0}^{c} \frac{\binom{D}{d} \binom{N - D}{n - d}}{\binom{N}{n}}$$
+
+#### Large-Lot Approximation: Binomial Distribution
+
+Used when the lot is large relative to the sample ($n/N \le 0.10$, typical for ANSI/ASQ Z1.4 and Squeglia $c=0$):
+
+$$P_a(p) = \sum_{d=0}^{c} \binom{n}{d} p^d (1 - p)^{n - d}$$
+
+* **Special Case — Squeglia $c = 0$ Plans:** When $c = 0$, the Binomial formula simplifies to:
+
+$$P_a(p) = (1 - p)^n$$
+
+
+
+To guarantee a Consumer's Risk $\beta$ (typically $\beta = 0.10$) at a Limiting Quality ($LQ$ or $RQL = p_2$), the required sample size is solved directly as:
+
+$$n = \left\lceil \frac{\ln(\beta)}{\ln(1 - p_2)} \right\rceil$$
+
+
+
+#### Sparse-Defect Approximation: Poisson Distribution
+
+Used when $n$ is large and $p$ is small ($n \ge 20, p \le 0.05$). Let $\lambda = n \cdot p$:
+
+$$P_a(p) = \sum_{d=0}^{c} \frac{(np)^d e^{-np}}{d!}$$
+
+#### Two-Point Design Algorithm (Solving for $n$ and $c$)
+
+To design a custom plan anchored at Producer's Risk ($\alpha$ at $AQL = p_1$) and Consumer's Risk ($\beta$ at $RQL = p_2$):
+
+1. Initialize $c = 0$.
+2. Find the smallest sample size $n_{min}$ that satisfies the consumer risk constraint: $P_a(p_2 \mid n, c) \le \beta$.
+3. Find the largest sample size $n_{max}$ that satisfies the producer risk constraint: $P_a(p_1 \mid n, c) \ge 1 - \alpha$.
+4. If $n_{min} \le n_{max}$, select $n = n_{min}$ (to minimize inspection cost) and terminate.
+5. Otherwise, increment $c \leftarrow c + 1$ and repeat from Step 2.
+
+---
+
+### 2. Variable Sampling Plans (Continuous Measurements)
+
+Variable plans (such as **ANSI/ASQ Z1.9** and **ISO 3951**) assume the measured quality characteristic $X \sim \mathcal{N}(\mu, \sigma^2)$ follows a normal distribution. Instead of counting defects, you compute a quality index ($Z$-score) from the sample mean $\bar{x}$ and sample standard deviation $s$, and compare it against an acceptability constant $k$.
+
+#### Acceptance Criteria (The $k$-Method)
+
+Given sample measurements $x_1, x_2, \dots, x_n$:
+
+$$\bar{x} = \frac{1}{n}\sum_{i=1}^{n} x_i, \qquad s = \sqrt{\frac{1}{n-1}\sum_{i=1}^{n} (x_i - \bar{x})^2}$$
+
+* **Single Lower Specification Limit ($LSL$):**
+
+$$Z_{LSL} = \frac{\bar{x} - LSL}{s} \ge k$$
+
+
+* **Single Upper Specification Limit ($USL$):**
+
+$$Z_{USL} = \frac{USL - \bar{x}}{s} \ge k$$
+
+
+* **Double Specification Limits ($LSL$ and $USL$, Form 2 / M-Method):**
+When both limits apply simultaneously, convert $Z_{LSL}$ and $Z_{USL}$ into estimated lot percent defective ($\hat{p}_L$ and $\hat{p}_U$) using the Beta distribution (or normal approximation for large $n$) and verify that their sum does not exceed the Maximum Allowable Percent Defective ($M$):
+
+$$\hat{p}_L + \hat{p}_U \le M$$
+
+
+
+#### Exact OC Curve: Non-Central $t$-Distribution ($\sigma$ Unknown)
+
+For a true lot fraction defective $p$, the true process offset in standard deviations is $z_p = \Phi^{-1}(1 - p)$, where $\Phi^{-1}$ is the inverse standard normal CDF.
+
+Because $\frac{\sqrt{n}(\bar{x} - LSL)}{s}$ follows a **non-central $t$-distribution** with $\nu = n - 1$ degrees of freedom and non-centrality parameter $\delta = \sqrt{n} \cdot z_p$:
+
+$$P_a(p) = 1 - F_{t}\!\left(k\sqrt{n} \;\middle\vert{}\; \nu = n - 1,\; \delta = \sqrt{n}\,\Phi^{-1}(1 - p)\right)$$
+
+*(Note: When process standard deviation $\sigma$ is known and stable, $s$ is replaced by $\sigma$, and the OC curve simplifies to the standard normal CDF: $P_a(p) = \Phi\!\left(\sqrt{n}[\Phi^{-1}(1 - p) - k]\right)$).*
+
+#### Two-Point Design Algorithm (Solving for $n$ and $k$)
+
+Given $(p_1, 1 - \alpha)$ and $(p_2, \beta)$, let $z_{p_1} = \Phi^{-1}(1 - p_1)$, $z_{p_2} = \Phi^{-1}(1 - p_2)$, $z_{\alpha} = \Phi^{-1}(1 - \alpha)$, and $z_{\beta} = \Phi^{-1}(1 - \beta)$:
+
+1. **Initial Analytical Estimate (Normal Approximation):**
+
+$$k = \frac{z_{p_1} z_{\beta} + z_{p_2} z_{\alpha}}{z_{\alpha} + z_{\beta}}$$
+
+
+$$n_{\text{known }\sigma} = \left(\frac{z_{\alpha} + z_{\beta}}{z_{p_1} - z_{p_2}}\right)^2, \qquad n_{\text{unknown }\sigma} = \left\lceil n_{\text{known }\sigma} \left(1 + \frac{k^2}{2}\right) \right\rceil$$
+
+
+2. **Exact Refinement (Non-Central $t$):**
+Using $n = n_{\text{unknown }\sigma}$ as a starting point, use root-finding (e.g., Brent's method) to solve for the exact $k$ that satisfies the producer's risk equation:
+
+$$F_{t}\!\left(k\sqrt{n} \;\middle\vert{}\; \nu = n - 1,\; \delta = \sqrt{n}\,z_{p_1}\right) = \alpha$$
+
+
+3. **Verify Consumer's Risk:**
+Evaluate $P_a(p_2)$ using that $k$. If $P_a(p_2) > \beta$, increment $n \leftarrow n + 1$ and repeat Step 2 until $P_a(p_2) \le \beta$.
+
+### Implementation Summary
+
+| Plan Type | Acceptance Rule | OC Curve CDF Function |
+| --- | --- | --- |
+| **Attribute (Finite Lot)** | $d \le c$ | `hypergeom.cdf(c, N, int(N*p), n)` |
+| **Attribute (Large Lot)** | $d \le c$ | `binom.cdf(c, n, p)` |
+| **Squeglia $c = 0$** | $d = 0$ | `(1 - p) ** n` |
+| **Variable ($\sigma$ Unknown)** | $(\bar{x} - LSL)/s \ge k$ | `1 - nct.cdf(k * sqrt(n), df=n-1, nc=sqrt(n) * norm.ppf(1 - p))` |
+| **Variable ($\sigma$ Known)** | $(\bar{x} - LSL)/\sigma \ge k$ | `norm.cdf(sqrt(n) * (norm.ppf(1 - p) - k))` |
+
+---
+
 ## 10. Logging
 
 Server logs are written to `server/logs/<MES_LOG_FILE>` with rotation. Console output is controlled by `MES_LOG_TO_CONSOLE`.
@@ -626,7 +754,7 @@ Log level and file name are editable from dt-client **Admin → Settings** under
 
 ### 11.1 Auth Modes
 
-The server supports three authentication modes, controlled by `MES_AUTH_MODE` in `server/.env`:
+The server supports three authentication modes, controlled by `MES_AUTH_MODE` in `server/.env`. The default is `none` in server settings and the install/run scripts; authentication is opt-in:
 
 | Mode | Description | Use Case |
 |------|-------------|----------|
@@ -640,16 +768,16 @@ The `AUTH_MODE` is also exposed by the `GET /health` endpoint so browser clients
 { "status": "ok", "auth_mode": "local", "event_bus": "memory", ... }
 ```
 
-**Only the dt-client** implements authentication. The rt-client, ERP simulator, and equipment simulator make unauthenticated requests and are not affected by the auth mode setting.
+The design-time, runtime, WIP, inventory, and ERP simulator clients support local-user JWT authentication. In `local` mode, protected REST APIs require a Bearer access token and apply their RBAC permission checks. ERP integration routes require `erp.integration`; the seeded `integration` role grants `erp.*`. The ERP simulator's `X-MES-ERP-PLUGIN` header selects an adapter and does not replace authentication.
 
 ### 11.2 Local Mode Flow
 
 1. User submits credentials to `POST /api/v1/auth/local/login`.
 2. Server verifies the PBKDF2-SHA256 password hash stored in `users.hashed_password`.
 3. Server returns a JWT access token (short-lived, default 15 min) and a refresh token (long-lived, default 7 days).
-4. The dt-client stores both tokens in `localStorage` via `tokenStorage`.
+4. Browser clients store both tokens in `localStorage`.
 5. Every subsequent API request carries the access token as `Authorization: Bearer <token>`.
-6. An Axios interceptor in the dt-client transparently refreshes expired access tokens via `POST /api/v1/auth/local/refresh`.
+6. Client interceptors transparently refresh expired access tokens via `POST /api/v1/auth/local/refresh`.
 
 On first boot with an empty users table, the server auto-seeds a default `admin` / `admin` user. **Change this password immediately in any non-development environment.**
 
@@ -683,12 +811,13 @@ Permissions use dot-notation with wildcard support:
 |------|-------------|
 | `admin` | `["*"]` — full access |
 | `engineer` | `physical_model.*`, `product_def.*`, `production.order.*`, `dispatch.*`, `material.*`, `data_collect.*`, `performance.*`, `wip.read`, `plugin.read` |
-| `operator` | `wip.*`, `dispatch.read`, `dispatch.execute`, `data_collect.read`, `data_collect.record`, `material.read`, `material.consume`, `performance.read`, plus `.read` on most other domains |
+| `operator` | `wip.*`, dispatch read/execute, data read/collect, material read/consume, inventory read/create/consume, performance read, physical model read, product definition read, production order read |
 | `viewer` | `*.read` — read-only across all domains |
+| `integration` | `erp.*` — ERP adapter/simulator endpoints |
 
 #### §11.3.3 Default Roles and Seeding
 
-Default roles and their permissions are seeded at server startup by `AuthService.seed_default_roles()`. This is idempotent — existing roles are not overwritten.
+Default roles and their permissions are seeded at server startup by `AuthService.seed_default_roles()`. Seeding is idempotent; existing system roles receive any newly required default permissions without removing custom permissions.
 
 ### 11.4 JWT Structure
 
@@ -710,19 +839,23 @@ Permissions are flattened into the token so that `require_permission()` route gu
 
 Signing algorithm is controlled by `MES_ALGORITHM` (default `HS256`; `HS384`, `HS512`, `RS256` also supported).
 
-### 11.5 DT-Client Authentication
+### 11.5 Browser Client Authentication
 
-The dt-client reads `auth_mode` from `GET /health` once on startup (`AuthContext`). Behaviour per mode:
+The design-time, runtime, WIP, inventory, and ERP simulator clients read `auth_mode` from `GET /health` on startup. Behaviour per mode:
 
-| `auth_mode` | dt-client behaviour |
+| `auth_mode` | Client behaviour |
 |-------------|---------------------|
-| `none` | `AuthGuard` passes all routes through without checking for a token. No login page is shown. |
-| `local` | `AuthGuard` requires a valid access token. Users are redirected to `/login` if no token is present or if the token is expired and the refresh attempt fails. The login page calls `POST /api/v1/auth/local/login`. |
-| `oidc` | Same token gate as `local`. The login page initiates the OIDC redirect instead of a username/password form. |
+| `none` | No sign-in is required; this remains the default. |
+| `local` | A local-user login is required. Clients send Bearer tokens and refresh expired access tokens; failed refresh returns the client to its sign-in screen. |
+| `oidc` | Browser clients can use an existing MES JWT session; complete OIDC sign-in from a client configured for OIDC. |
 
-`AuthContext` exposes `{ authMode, isLoading, currentUser, login(), logout() }` to all child components.
+Tokens are stored in `localStorage` under keys `mes_access_token` and `mes_refresh_token`, and are shared across clients on the same origin. Signing out clears the stored tokens.
 
-`logout()` clears `localStorage` tokens and redirects the browser to `/login`.
+#### Service accounts and integrations
+
+Create a dedicated local MES user for each integration, then assign the built-in `integration` role through **Admin → Users** or the auth API. The role grants `erp.*` for ERP simulator and adapter endpoints. Other service accounts should receive a custom role containing only the permissions their integration needs. Non-browser integrations obtain access/refresh tokens from `POST /api/v1/auth/local/login`, send `Authorization: Bearer <access_token>`, and refresh through `POST /api/v1/auth/local/refresh`; keep the service account password in the integration's server-side secret store, never in browser source or configuration shipped to clients.
+
+When authentication is enabled, the runtime WebSocket client first sends `{"action":"authenticate","token":"<access_token>"}` and then subscribes to event topics. The server validates the access token and active MES user before registering the connection. In `none` mode the existing unauthenticated WebSocket workflow remains available.
 
 ### 11.6 Settings Page — Auth Configuration
 

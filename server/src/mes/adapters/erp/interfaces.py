@@ -23,6 +23,7 @@ from .dtos import (
     ProcessRouteDTO,
     ProductDefinitionDTO,
     OperationsRequestDTO,
+    SupplierDTO,
     WorkCellDTO,
 )
 
@@ -63,6 +64,12 @@ class ERPInboundAdapter(ABC):
     ) -> list[MaterialDefinitionDTO]:
         """Fetch material master records from ERP."""
         ...
+
+    async def sync_suppliers(
+        self, since: datetime | None = None,
+    ) -> list[SupplierDTO]:
+        """Fetch supplier master records from ERP when supported."""
+        raise NotImplementedError("This ERP adapter does not support supplier synchronization")
 
     @abstractmethod
     async def sync_products(

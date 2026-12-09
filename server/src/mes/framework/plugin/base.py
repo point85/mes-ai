@@ -35,6 +35,7 @@ class ExtensionPointType(str, Enum):
     ERP_INBOUND = "erp_inbound"
     ERP_OUTBOUND = "erp_outbound"
     TEST_EQUIPMENT = "test_equipment"
+    SAMPLING_PLAN = "sampling_plan"
     NATIVE_SDK_BRIDGE = "native_sdk_bridge"
 
 

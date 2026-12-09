@@ -8,6 +8,10 @@ import {
   createMaterial,
   updateMaterial,
   deleteMaterial,
+  fetchSuppliers,
+  createSupplier,
+  updateSupplier,
+  deleteSupplier,
   fetchMaterialLots,
   createMaterialLot,
   updateMaterialLot,
@@ -17,11 +21,14 @@ import type {
   MaterialUpdate,
   MaterialLotCreate,
   MaterialLotUpdate,
+  SupplierCreate,
+  SupplierUpdate,
 } from "../types";
 
 const KEYS = {
   materials: ["materials"] as const,
   materialList: (type?: string) => ["materials", "list", type] as const,
+  suppliers: ["suppliers"] as const,
   lots: ["materialLots"] as const,
   lotList: (materialId?: string, status?: string) =>
     ["materialLots", "list", materialId, status] as const,
@@ -58,6 +65,40 @@ export function useDeleteMaterial() {
   return useMutation({
     mutationFn: (id: string) => deleteMaterial(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.materials }),
+  });
+}
+
+// ─── Suppliers ────────────────────────────────────────────────────────
+
+export function useSuppliers() {
+  return useQuery({
+    queryKey: KEYS.suppliers,
+    queryFn: fetchSuppliers,
+  });
+}
+
+export function useCreateSupplier() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SupplierCreate) => createSupplier(body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.suppliers }),
+  });
+}
+
+export function useUpdateSupplier() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: SupplierUpdate & { id: string }) =>
+      updateSupplier(id, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.suppliers }),
+  });
+}
+
+export function useDeleteSupplier() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteSupplier(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.suppliers }),
   });
 }
 

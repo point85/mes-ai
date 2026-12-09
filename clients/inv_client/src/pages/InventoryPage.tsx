@@ -2,8 +2,11 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { ArrowPathIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import { Dialog, Transition } from "@headlessui/react";
 import { Fragment } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { MaterialLotSearchPanel } from "../components/MaterialLotSearchPanel";
 import { MaterialSearchDialog } from "../components/MaterialSearchDialog";
+import { QADialog } from "../components/QADialog";
 import { LOCATION_TYPES } from "../types";
 import {
   fetchInventoryTransactions,
@@ -11,12 +14,15 @@ import {
   fetchStorageLocations,
   fetchMaterialLots,
   fetchMaterials,
+  fetchSuppliers,
   createMaterialLot,
   updateMaterialLot,
   receiveInventory,
   putawayInventory,
   adjustInventory,
   shipInventory,
+  fetchSamplingPlans,
+  fetchInspectionCycle,
 } from "../api";
 import type {
   InventoryTransaction,
@@ -25,6 +31,7 @@ import type {
   LocationType,
   MaterialLot,
   Material,
+  Supplier,
   MaterialLotUpdate,
   ReceivePayload,
   PutawayPayload,
@@ -57,7 +64,8 @@ const OP_LABELS: { id: OpType; label: string; color: string }[] = [
 
 function extractError(err: unknown): string {
   if (err && typeof err === "object" && "response" in err) {
-    const resp = (err as { response?: { data?: { message?: string; detail?: unknown } } }).response;
+    const resp = (err as { response?: { data?: { message?: string; detail?: unknown; error?: { message?: string } } } }).response;
+    if (resp?.data?.error?.message) return resp.data.error.message;
     if (resp?.data?.message) return resp.data.message;
     if (resp?.data?.detail) return typeof resp.data.detail === "string" ? resp.data.detail : JSON.stringify(resp.data.detail);
   }
@@ -69,6 +77,7 @@ export function InventoryPage() {
   const [locations, setLocations] = useState<StorageLocation[]>([]);
   const [lots, setLots] = useState<MaterialLot[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [locationMap, setLocationMap] = useState<Map<string, StorageLocation>>(new Map());
   const [lotMap, setLotMap] = useState<Map<string, MaterialLot>>(new Map());
   const [transactions, setTransactions] = useState<InventoryTransaction[]>([]);
@@ -85,9 +94,29 @@ export function InventoryPage() {
   const [searchSelectedLocationId, setSearchSelectedLocationId] = useState("");
   const [materialSearchOpen, setMaterialSearchOpen] = useState(false);
   const [selectedLotId, setSelectedLotId] = useState<string | null>(null);
+  const [qaOpen, setQaOpen] = useState(false);
+  const [inspectionFailure, setInspectionFailure] = useState<{ lotId: string; planName: string } | null>(null);
+  const samplingPlans = useQuery({
+    queryKey: ["sampling-plans", selectedLotId],
+    queryFn: fetchSamplingPlans,
+    enabled: !!selectedLotId && tab === "operations",
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+  const lotCycle = useQuery({
+    queryKey: ["lot-cycle-state", selectedLotId],
+    queryFn: () => {
+      if (!selectedLotId) throw new Error("Select an inventory lot first");
+      return fetchInspectionCycle(selectedLotId);
+    },
+    enabled: !!selectedLotId && tab === "operations",
+    retry: false,
+    staleTime: 0,
+  });
   const [newLotNumber, setNewLotNumber] = useState("");
   const [newLotMaterialId, setNewLotMaterialId] = useState("");
-  const [lotDetails, setLotDetails] = useState({ received_date: "", expiry_date: "", supplier: "" });
+  const [lotDetails, setLotDetails] = useState({ received_date: "", expiry_date: "", supplier_id: "" });
   const [lotBalances, setLotBalances] = useState<InventoryBalance[]>([]);
   const [lotSearchRequest, setLotSearchRequest] = useState<{ name: string; material: string } | null>(null);
   const pendingNewLotId = useRef<string | null>(null);
@@ -97,8 +126,8 @@ export function InventoryPage() {
 
   const loadRefData = useCallback(async () => {
     try {
-      const [locs, mLots, mats] = await Promise.all([fetchStorageLocations(), fetchMaterialLots(), fetchMaterials()]);
-      setLocations(locs); setLots(mLots); setMaterials(mats);
+      const [locs, mLots, mats, supplierList] = await Promise.all([fetchStorageLocations(), fetchMaterialLots(), fetchMaterials(), fetchSuppliers()]);
+      setLocations(locs); setLots(mLots); setMaterials(mats); setSuppliers(supplierList);
       setLocationMap(new Map(locs.map((l) => [l.id, l])));
       setLotMap(new Map(mLots.map((l) => [l.id, l])));
     } catch (e) { setError("Failed to load reference data"); console.error(e); }
@@ -186,7 +215,7 @@ export function InventoryPage() {
     pendingNewLotId.current = null;
     setNewLotNumber("");
     setNewLotMaterialId("");
-    setLotDetails({ received_date: "", expiry_date: "", supplier: "" });
+    setLotDetails({ received_date: "", expiry_date: "", supplier_id: "" });
     setLotBalances([]);
   };
 
@@ -202,12 +231,12 @@ export function InventoryPage() {
         case "receive": {
           const receivedDate = lotDetails.received_date || null;
           const expiryDate = lotDetails.expiry_date || null;
-          const supplier = lotDetails.supplier.trim() || null;
+          const supplierId = lotDetails.supplier_id || null;
           let lotId = selectedLotId;
           if (!lotId) {
             // A lot created by an earlier attempt whose receive step failed is reused instead of duplicated.
             if (!pendingNewLotId.current) {
-              const created = await createMaterialLot({ material_id: newLotMaterialId, lot_number: newLotNumber.trim(), ...(operationIsUnit ? {} : { quantity_on_hand: dialogData.quantity ?? 0 }), received_date: receivedDate, expiry_date: expiryDate, supplier });
+              const created = await createMaterialLot({ material_id: newLotMaterialId, lot_number: newLotNumber.trim(), ...(operationIsUnit ? {} : { quantity_on_hand: dialogData.quantity ?? 0 }), received_date: receivedDate, expiry_date: expiryDate, supplier_id: supplierId });
               pendingNewLotId.current = created.id;
             }
             lotId = pendingNewLotId.current;
@@ -216,7 +245,7 @@ export function InventoryPage() {
             const changes: MaterialLotUpdate = {};
             if (receivedDate && receivedDate !== current?.received_date) changes.received_date = receivedDate;
             if (expiryDate && expiryDate !== current?.expiry_date) changes.expiry_date = expiryDate;
-            if (supplier && supplier !== current?.supplier) changes.supplier = supplier;
+            if (supplierId !== (current?.supplier_id ?? null)) changes.supplier_id = supplierId;
             if (Object.keys(changes).length > 0) { await updateMaterialLot(lotId, changes); }
           }
           await receiveInventory({ ...payload, material_lot_id: lotId } as unknown as ReceivePayload);
@@ -248,7 +277,7 @@ export function InventoryPage() {
     setNewLotNumber("");
     setNewLotMaterialId("");
     const selectedLot = selectedLotId ? lotMap.get(selectedLotId) : undefined;
-    setLotDetails(type === "receive" && selectedLot ? { received_date: selectedLot.received_date ?? "", expiry_date: selectedLot.expiry_date ?? "", supplier: selectedLot.supplier ?? "" } : { received_date: "", expiry_date: "", supplier: "" });
+    setLotDetails(type === "receive" && selectedLot ? { received_date: selectedLot.received_date ?? "", expiry_date: selectedLot.expiry_date ?? "", supplier_id: selectedLot.supplier_id ?? "" } : { received_date: "", expiry_date: "", supplier_id: "" });
     const defaults: Partial<typeof dialogData> = {};
     if (type === "receive") {
       if (selectedLotId) defaults.to_location_id = locations.find((l) => l.location_type === "receiving")?.id ?? "";
@@ -284,11 +313,15 @@ export function InventoryPage() {
   const newLotMaterialName = materials.find((m) => m.id === newLotMaterialId)?.name ?? "";
   const operationMaterialId = selectedLotId ? lotMap.get(selectedLotId)?.material_id : newLotMaterialId;
   const operationMaterial = materials.find((material) => material.id === operationMaterialId);
+  const materialSuppliers = suppliers.filter((supplier) => operationMaterial?.supplier_ids.includes(supplier.id));
+  const unavailableSupplier = !!lotDetails.supplier_id && !materialSuppliers.some((supplier) => supplier.id === lotDetails.supplier_id);
   const operationMaterialUom = operationMaterial?.uom_symbol;
   // Unit-tracked (serial number) inventory is always one EA, so quantity and UoM are never shown.
   const operationIsUnit = (selectedLotId ? lotMap.get(selectedLotId)?.tracking_method : operationMaterial?.tracking_method) === "unit";
   const selectedLotIsFinished = !!selectedLotId && lotMap.get(selectedLotId)?.status === "finished";
   const selectedLotIsUnit = !!selectedLotId && lotMap.get(selectedLotId)?.tracking_method === "unit";
+  const selectedLot = selectedLotId ? lotMap.get(selectedLotId) : undefined;
+  const applicablePlans = samplingPlans.data?.filter((plan) => plan.material_ids.includes(selectedLot?.material_id ?? "")) ?? [];
 
   const changeReceivedDate = (receivedDate: string) => {
     const shelfLifeDays = operationMaterial?.shelf_life_days;
@@ -313,9 +346,11 @@ export function InventoryPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div><h1 className="text-2xl font-bold text-gray-900">MES AI - Inventory</h1></div>
+        <div><h1 className="text-2xl font-bold text-gray-900">MES AI - Inventory</h1><Link className="text-sm text-indigo-600 hover:underline" to="/inspection-log">Inspection Log</Link></div>
       </div>
       {error && <div className="flex items-center gap-2 rounded-md bg-red-50 p-3 text-sm text-red-700"><span className="flex-shrink-0">⚠</span>{error}</div>}
+      {samplingPlans.error && <div role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">Could not load sampling plans. QA is unavailable.</div>}
+      {lotCycle.error && <div role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">Could not load the lot's inspection-cycle status.</div>}
       <div className="border-b border-gray-200">
         <nav className="-mb-px flex space-x-8" aria-label="Tabs">
           {[{ id: "operations", label: "Operations" }, { id: "log", label: "Transaction Log" }].map((t) => (
@@ -323,19 +358,24 @@ export function InventoryPage() {
           ))}
         </nav>
       </div>
-      {tab === "operations" && <MaterialLotSearchPanel lots={lots} materials={materials} selectedLotId={selectedLotId} onSelectLot={setSelectedLotId} searchRequest={lotSearchRequest} />}
+      {tab === "operations" && <MaterialLotSearchPanel lots={lots} materials={materials} selectedLotId={selectedLotId} onSelectLot={(lotId) => { setInspectionFailure(null); setSelectedLotId(lotId); }} searchRequest={lotSearchRequest} />}
       {tab === "log" && <LogTab transactions={transactions} loading={loading} locationMap={locationMap} lotMap={lotMap} loadTransactions={loadTransactions} />}
 
       {/* Action bar — Operations tab only */}
       {tab === "operations" && <div className="bg-white rounded-lg shadow-md p-4">
+        {!qaOpen && inspectionFailure?.lotId === selectedLotId && <p role="alert" className="mb-3 text-sm text-red-700">Quality inspection for plan {inspectionFailure.planName} failed. The lot is now quarantined.</p>}
+        {selectedLot && lotCycle.data?.held && selectedLot.status !== "quarantine" && <p className="mb-3 text-sm text-amber-800">Quality hold: inspection is required before outbound use.</p>}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
           {OP_LABELS.filter((op) => !(op.id === "adjust" && selectedLotIsUnit) && !(op.id === "ship" && !selectedLotIsFinished)).map((op) => (
-            <button key={op.id} onClick={() => openDialog(op.id)} disabled={(op.id === "putaway" || op.id === "adjust" || op.id === "ship") && !selectedLotId || (op.id === "receive" && selectedLotIsUnit)} title={(op.id === "putaway" || op.id === "adjust") && !selectedLotId ? "Find and select a material lot first" : op.id === "receive" && selectedLotIsUnit ? "Unit-tracked inventory has already been received" : undefined} className={`flex items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-medium text-white shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${op.color}`}>
+            <button key={op.id} onClick={() => openDialog(op.id)} disabled={selectedLot?.status === "quarantine" || (op.id === "putaway" || op.id === "adjust" || op.id === "ship") && !selectedLotId || (op.id === "receive" && selectedLotIsUnit)} title={selectedLot?.status === "quarantine" ? "Release the quarantined lot in Runtime first" : (op.id === "putaway" || op.id === "adjust") && !selectedLotId ? "Find and select a material lot first" : op.id === "receive" && selectedLotIsUnit ? "Unit-tracked inventory has already been received" : undefined} className={`flex items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-medium text-white shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${op.color}`}>
               {op.label}
             </button>
           ))}
+          {selectedLot && (applicablePlans.length > 0 || (lotCycle.data?.cycle?.plans.length ?? 0) > 0) && <button type="button" onClick={() => { setInspectionFailure(null); setQaOpen(true); }} className="rounded-lg bg-indigo-600 px-4 py-3 text-sm font-medium text-white hover:bg-indigo-700">QA</button>}
         </div>
       </div>}
+      {qaOpen && selectedLot && <QADialog key={selectedLot.id} lot={selectedLot} uomSymbol={operationMaterialUom ?? null} onFailure={(lotId, planName) => { setInspectionFailure({ lotId, planName }); void loadRefData(); void lotCycle.refetch(); }} onClose={() => { setQaOpen(false); void loadRefData(); void lotCycle.refetch(); }} />}
+
 
       <Transition appear show={opDialog !== null} as={Dialog} onClose={() => { setOpDialog(null); resetOpForm(); }}>
         <Dialog.Panel className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
@@ -385,7 +425,17 @@ export function InventoryPage() {
                 {opDialog === "receive" && <>
                   <div><label className="block text-sm font-medium text-gray-700 mb-1">Received Date</label><input type="date" name="received_date" value={lotDetails.received_date} onChange={(e) => changeReceivedDate(e.target.value)} className="input-field" /></div>
                   <div><label className="block text-sm font-medium text-gray-700 mb-1">Expiry Date</label><input type="date" name="expiry_date" value={lotDetails.expiry_date} onChange={(e) => setLotDetails({ ...lotDetails, expiry_date: e.target.value })} className="input-field" /></div>
-                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Supplier</label><input type="text" name="supplier" value={lotDetails.supplier} onChange={(e) => setLotDetails({ ...lotDetails, supplier: e.target.value })} className="input-field" /></div>
+                  <div>
+                    <label htmlFor="receive-supplier" className="block text-sm font-medium text-gray-700 mb-1">Supplier</label>
+                    <select id="receive-supplier" value={unavailableSupplier ? "" : lotDetails.supplier_id} onChange={(e) => setLotDetails({ ...lotDetails, supplier_id: e.target.value })} disabled={!operationMaterial} className="input-field">
+                      <option value="">Select supplier</option>
+                      {materialSuppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
+                    </select>
+                    {unavailableSupplier && <p className="mt-1 text-sm text-amber-700">
+                      The lot's current supplier is unavailable or not associated with this material. It will be retained unless replaced or cleared.{" "}
+                      <button type="button" className="underline" onClick={() => setLotDetails({ ...lotDetails, supplier_id: "" })}>Clear supplier</button>
+                    </p>}
+                  </div>
                 </>}
                 <div><label className="block text-sm font-medium text-gray-700 mb-1">{opDialog === "receive" || opDialog === "putaway" || opDialog === "ship" ? "Reference" : "Reason"}</label><textarea name="reason" value={dialogData.reason ?? ""} onChange={(e) => setDialogData({ ...dialogData, reason: e.target.value })} rows={2} className="input-field" /></div>
                 <div className="flex justify-end gap-3 pt-4"><button type="button" onClick={() => { setOpDialog(null); resetOpForm(); }} className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button><button type="submit" disabled={loading || !canExecute} className="btn-primary">{loading ? "Processing..." : "Execute"}</button></div>
@@ -394,7 +444,7 @@ export function InventoryPage() {
           </Transition.Child>
         </Dialog.Panel>
       </Transition>
-      <MaterialSearchDialog open={materialSearchOpen} refreshMaterials={refreshMaterials} onClose={() => setMaterialSearchOpen(false)} onSelect={(id) => { setNewLotMaterialId(id); pendingNewLotId.current = null; }} onClear={() => { setNewLotMaterialId(""); pendingNewLotId.current = null; }} />
+      <MaterialSearchDialog open={materialSearchOpen} refreshMaterials={refreshMaterials} onClose={() => setMaterialSearchOpen(false)} onSelect={(id) => { if (id !== newLotMaterialId) setLotDetails((details) => ({ ...details, supplier_id: "" })); setNewLotMaterialId(id); pendingNewLotId.current = null; }} onClear={() => { setNewLotMaterialId(""); setLotDetails((details) => ({ ...details, supplier_id: "" })); pendingNewLotId.current = null; }} />
       <Transition appear show={locationSearchOpen} as={Dialog} onClose={() => setLocationSearchOpen(false)}>
         <Dialog.Panel className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
           <Transition.Child as={Fragment} enter="ease-out duration-300" enterFrom="opacity-0 scale-95" enterTo="opacity-100 scale-100" leave="ease-in duration-200" leaveFrom="opacity-100 scale-100" leaveTo="opacity-0 scale-95">

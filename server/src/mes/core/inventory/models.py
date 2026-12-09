@@ -173,6 +173,10 @@ class InventoryTransaction(BaseModel):
         Uuid, ForeignKey("material_lots.id"),
         nullable=False, index=True,
     )
+    receipt_supplier_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, nullable=True,
+        comment="Supplier attributed to this receipt; historical identity snapshot",
+    )
     from_location_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("storage_locations.id"),
         nullable=True, index=True,

@@ -14,7 +14,8 @@ interface Props {
 export function MaterialLotSearchPanel({ lots, materials, selectedLotId, onSelectLot, searchRequest }: Props) {
   const [nameInput, setNameInput] = useState("");
   const [materialInput, setMaterialInput] = useState("");
-  const [filters, setFilters] = useState({ name: "", material: "" });
+  const [statusInput, setStatusInput] = useState("");
+  const [filters, setFilters] = useState({ name: "", material: "", status: "" });
   const [searched, setSearched] = useState(false);
   const [locationLot, setLocationLot] = useState<MaterialLot | null>(null);
   const [locationDialogOpen, setLocationDialogOpen] = useState(false);
@@ -28,32 +29,35 @@ export function MaterialLotSearchPanel({ lots, materials, selectedLotId, onSelec
 
   const results = !searched ? [] : lots.filter((lot) =>
     lot.lot_number.toLowerCase().includes(filters.name) &&
-    materialText(lot).toLowerCase().includes(filters.material),
+    materialText(lot).toLowerCase().includes(filters.material) &&
+    (!filters.status || lot.status === filters.status),
   );
 
-  const runSearch = (name: string, material: string) => {
-    setFilters({ name: name.trim().toLowerCase(), material: material.trim().toLowerCase() });
+  const runSearch = (name: string, material: string, status: string) => {
+    setFilters({ name: name.trim().toLowerCase(), material: material.trim().toLowerCase(), status });
     setSearched(true);
     onSelectLot(null);
   };
 
   const find = (event: React.FormEvent) => {
     event.preventDefault();
-    runSearch(nameInput, materialInput);
+    runSearch(nameInput, materialInput, statusInput);
   };
 
   useEffect(() => {
     if (!searchRequest) return;
     setNameInput(searchRequest.name);
     setMaterialInput(searchRequest.material);
-    runSearch(searchRequest.name, searchRequest.material);
+    setStatusInput("");
+    runSearch(searchRequest.name, searchRequest.material, "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchRequest]);
 
   const clear = () => {
     setNameInput("");
     setMaterialInput("");
-    setFilters({ name: "", material: "" });
+    setStatusInput("");
+    setFilters({ name: "", material: "", status: "" });
     setSearched(false);
     onSelectLot(null);
   };
@@ -70,6 +74,18 @@ export function MaterialLotSearchPanel({ lots, materials, selectedLotId, onSelec
         <div className="w-full flex-1">
           <label htmlFor="ops-lot-material-filter" className="mb-1 block text-sm font-medium text-gray-700">Material Name</label>
           <input id="ops-lot-material-filter" type="text" value={materialInput} onChange={(e) => setMaterialInput(e.target.value)} className="input-field" />
+        </div>
+        <div className="w-full sm:w-40">
+          <label htmlFor="ops-lot-status-filter" className="mb-1 block text-sm font-medium text-gray-700">Status</label>
+          <select id="ops-lot-status-filter" value={statusInput} onChange={(e) => setStatusInput(e.target.value)} className="input-field">
+            <option value="">All</option>
+            <option value="available">Available</option>
+            <option value="reserved">Reserved</option>
+            <option value="consumed">Consumed</option>
+            <option value="expired">Expired</option>
+            <option value="finished">Finished</option>
+            <option value="quarantine">Quarantine</option>
+          </select>
         </div>
         <div className="flex shrink-0 gap-2">
           <button type="button" onClick={clear} className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Clear</button>
@@ -112,7 +128,7 @@ export function MaterialLotSearchPanel({ lots, materials, selectedLotId, onSelec
                     <td className="px-4 py-3 text-sm text-gray-600">{lot.status}</td>
                     <td className="px-4 py-3 text-sm text-gray-600">{lot.received_date ? new Date(lot.received_date).toLocaleDateString() : "—"}</td>
                     <td className="px-4 py-3 text-sm text-gray-600">{lot.expiry_date ? new Date(lot.expiry_date).toLocaleDateString() : "—"}</td>
-                    <td className="px-4 py-3 text-sm text-gray-600">{lot.supplier ?? "—"}</td>
+                    <td className="px-4 py-3 text-sm text-gray-600">{lot.supplier_info?.name ?? lot.supplier ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>

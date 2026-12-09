@@ -7,23 +7,10 @@ import { useState, useMemo } from "react";
 import { PlusIcon, TrashIcon, PencilSquareIcon, DocumentDuplicateIcon } from "@heroicons/react/24/outline";
 import { useUoMs, useDeleteUoM, useCreateUoM } from "../../hooks/useUoM";
 import type { UoM } from "../../types";
-import { UOM_TYPES } from "../../types";
+import { UOM_TYPES, UOM_TYPE_LABELS } from "../../types";
 import UoMFormDialog from "./UoMFormDialog";
 import UoMConvertPanel from "./UoMConvertPanel";
 import CloneDialog from "../../components/CloneDialog";
-
-const TYPE_LABELS: Record<string, string> = {
-  mass: "Mass",
-  length: "Length",
-  time: "Time",
-  temperature: "Temperature",
-  electrical: "Electrical",
-  force: "Force",
-  amount_of_substance: "Amount of Substance",
-  luminous_intensity: "Luminous Intensity",
-  count: "Count",
-  custom: "Custom",
-};
 
 const CLASS_BADGE: Record<string, string> = {
   scalar: "bg-blue-100 text-blue-700",
@@ -112,7 +99,7 @@ export default function UoMListPage() {
         >
           <option value="">All types</option>
           {UOM_TYPES.map((t) => (
-            <option key={t} value={t}>{TYPE_LABELS[t] ?? t}</option>
+            <option key={t} value={t}>{UOM_TYPE_LABELS[t] ?? t}</option>
           ))}
         </select>
         <span className="text-xs text-gray-400">
@@ -191,7 +178,7 @@ export default function UoMListPage() {
                   </td>
                   <td className="px-4 py-2.5">
                     <span className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">
-                      {TYPE_LABELS[uom.uom_type] ?? uom.uom_type}
+                      {UOM_TYPE_LABELS[uom.uom_type] ?? uom.uom_type}
                     </span>
                   </td>
                   <td className="px-4 py-2.5">

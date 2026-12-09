@@ -1,0 +1,9 @@
+id: sampling-z14
+name: Z1.4 Attribute Sampling Plan
+version: "1.0.0"
+description: Custom risk-based attribute sampling; not a Z1.4 table implementation.
+category: quality
+origin: system
+extension_points:
+  - type: sampling_plan
+    name: z14

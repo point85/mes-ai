@@ -119,11 +119,12 @@ class SAPS4HANAClient:
 
         while url:
             data = await self._request("GET", url)
-            values = data.get("value", [])
+            odata_v2_data = data.get("d") or {}
+            values = data.get("value", odata_v2_data.get("results", []))
             results.extend(values)
 
             # Server-driven paging
-            next_link = data.get("@odata.nextLink")
+            next_link = data.get("@odata.nextLink") or odata_v2_data.get("__next")
             if next_link and len(values) > 0:
                 url = next_link
             else:

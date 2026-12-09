@@ -10,6 +10,7 @@ Inbound sync endpoints (ERP → MES):
 - GET    /api/v1/erp/health         ERP adapter health status
 - POST   /api/v1/erp/sync/production-orders   Sync production orders
 - POST   /api/v1/erp/sync/materials           Sync materials
+- POST   /api/v1/erp/sync/suppliers           Sync suppliers
 - POST   /api/v1/erp/sync/products            Sync products
 - POST   /api/v1/erp/sync/boms               Sync BOMs for a product
 - POST   /api/v1/erp/sync/routings            Sync routings for a product
@@ -43,6 +44,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mes.framework.api.responses import success_response, list_response
+from mes.framework.auth.dependencies import require_permission
 from mes.framework.db import get_db_session
 
 from .dtos import MaterialConsumptionDTO
@@ -51,6 +53,7 @@ from .queue import ERPOutboundQueueService, QueueItemRead, QueueStats
 router = APIRouter(
     prefix="/api/v1/erp",
     tags=["ERP Integration"],
+    dependencies=[Depends(require_permission("erp.integration"))],
 )
 
 _ERP_PLUGIN_HEADER = "X-MES-ERP-PLUGIN"
@@ -304,6 +307,42 @@ async def sync_materials(
     await session.commit()
 
     return list_response([m.model_dump(mode="json") for m in materials])
+
+
+@router.post("/sync/suppliers", response_model=dict)
+async def sync_suppliers(
+    request: Request,
+    since: datetime | None = Query(None),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Pull and upsert suppliers by ERP source and native supplier identifier."""
+    from mes.core.material.schemas import SupplierRead
+    from mes.core.material.service import SupplierService
+
+    adapter = _get_erp_inbound(request)
+    suppliers = await adapter.sync_suppliers(since=since)
+    source_system = getattr(adapter, "erp_type", None)
+    if not isinstance(source_system, str) or not source_system.strip():
+        from mes.framework.api.exceptions import ValidationException
+        raise ValidationException(message="ERP adapter must define a non-empty erp_type")
+    source_system = source_system.strip()
+    persisted_suppliers = []
+    for supplier in suppliers:
+        persisted_suppliers.append(
+            await SupplierService.upsert_erp_supplier(
+                session,
+                source_system=source_system,
+                external_id=supplier.external_id,
+                name=supplier.name,
+                description=supplier.description,
+            )
+        )
+    await session.commit()
+
+    return list_response([
+        SupplierRead.model_validate(supplier).model_dump(mode="json")
+        for supplier in persisted_suppliers
+    ])
 
 
 @router.post("/sync/products", response_model=dict)

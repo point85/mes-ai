@@ -30,6 +30,7 @@ from mes.adapters.erp.dtos import (
     ProductDefinitionDTO,
     OperationsRequestDTO,
     RouteStepDTO,
+    SupplierDTO,
     WorkCellDTO,
 )
 from mes.adapters.erp.interfaces import ERPTransformLayer
@@ -89,6 +90,21 @@ class SAPS4HANATransformLayer(ERPTransformLayer):
                 "sap_material_type": erp_data.get("MaterialType", erp_data.get("MTART", "")),
                 "sap_plant": erp_data.get("Plant", erp_data.get("WERKS", "")),
             },
+        )
+
+    def to_supplier(self, erp_data: dict[str, Any]) -> SupplierDTO:
+        """Map SAP supplier/business-partner fields to SupplierDTO."""
+        external_id = erp_data.get("Supplier", erp_data.get("BusinessPartner", ""))
+        name = (
+            erp_data.get("SupplierName")
+            or erp_data.get("BusinessPartnerName")
+            or erp_data.get("OrganizationBPName1")
+            or ""
+        )
+        return SupplierDTO(
+            external_id=str(external_id),
+            name=str(name),
+            description=erp_data.get("SupplierDescription") or erp_data.get("BusinessPartnerDescription"),
         )
 
     def to_product(self, erp_data: dict[str, Any]) -> ProductDefinitionDTO:

@@ -2,6 +2,10 @@
 MAT-MGMT: REST API routes for material management.
 
 Endpoints:
+- GET    /api/v1/suppliers                        List suppliers
+- POST   /api/v1/suppliers                        Create a local supplier
+- PATCH  /api/v1/suppliers/{supplier_id}           Update a supplier
+- DELETE /api/v1/suppliers/{supplier_id}           Soft-delete an unused supplier
 - GET    /api/v1/materials                        List materials (optional type filter)
 - POST   /api/v1/materials                        Create a material definition
 - GET    /api/v1/materials/{material_id}           Get a material by ID
@@ -18,12 +22,16 @@ Endpoints:
 
 from __future__ import annotations
 
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
 
 from mes.framework.api.pagination import PaginationParams, get_pagination_params
+from mes.framework.api.exceptions import ValidationException
 from mes.framework.api.responses import list_response, success_response
 from mes.framework.auth.dependencies import require_permission
 from mes.framework.auth.models import User
@@ -34,16 +42,109 @@ from .schemas import (
     ConsumptionRead,
     MaterialCreate,
     MaterialLotCreate,
+    MaterialLotQualityAction,
     MaterialLotRead,
     MaterialLotUpdate,
     MaterialRead,
     MaterialUpdate,
+    SupplierCreate,
+    SupplierRead,
+    SupplierUpdate,
 )
-from .service import MaterialLotService, MaterialService
+from .models import MaterialDefinition, MaterialLotQualityEvent, Supplier, material_suppliers
+from .service import MaterialLotService, MaterialService, SupplierService
 
 router = APIRouter(prefix="/api/v1", tags=["Material Management"])
 mat_svc = MaterialService
 lot_svc = MaterialLotService
+supplier_svc = SupplierService
+
+
+# ═══════════════════════════════════════════════════════════════════
+# Supplier endpoints
+# ═══════════════════════════════════════════════════════════════════
+
+
+@router.get("/suppliers")
+async def list_suppliers(
+    params: PaginationParams = Depends(get_pagination_params),
+    session: AsyncSession = Depends(get_db_session),
+    _user: User = Depends(require_permission("material.read")),
+):
+    """List active suppliers."""
+    items, cursor, has_more = await supplier_svc.list_suppliers(session, params)
+    return list_response(
+        [SupplierRead.model_validate(item).model_dump() for item in items],
+        cursor=cursor,
+        limit=params.limit,
+        has_more=has_more,
+    )
+
+
+@router.get("/suppliers/material-directory")
+async def supplier_material_directory(
+    session: AsyncSession = Depends(get_db_session),
+    _user: User = Depends(require_permission("material.read")),
+):
+    """Return all active suppliers and their active material associations."""
+    suppliers = (await session.execute(
+        select(Supplier).options(noload(Supplier.materials))
+        .where(Supplier.is_active.is_(True)).order_by(Supplier.name, Supplier.id),
+    )).scalars().all()
+    associations = await session.execute(
+        select(MaterialDefinition.id, MaterialDefinition.name, MaterialDefinition.code, Supplier.id)
+        .join(material_suppliers, material_suppliers.c.material_id == MaterialDefinition.id)
+        .join(Supplier, Supplier.id == material_suppliers.c.supplier_id)
+        .where(MaterialDefinition.is_active.is_(True), Supplier.is_active.is_(True))
+        .order_by(MaterialDefinition.name, MaterialDefinition.code, Supplier.name, Supplier.id),
+    )
+    materials: dict[UUID, dict[str, Any]] = {}
+    for material_id, name, code, supplier_id in associations:
+        if material_id not in materials:
+            materials[material_id] = {"id": material_id, "name": name, "code": code, "supplier_ids": []}
+        materials[material_id]["supplier_ids"].append(supplier_id)
+    return success_response({
+        "suppliers": [SupplierRead.model_validate(item).model_dump() for item in suppliers],
+        "materials": list(materials.values()),
+    })
+
+
+@router.post("/suppliers", status_code=201)
+async def create_supplier(
+    body: SupplierCreate,
+    session: AsyncSession = Depends(get_db_session),
+    _user: User = Depends(require_permission("material.create")),
+):
+    """Create a local supplier."""
+    supplier = await supplier_svc.create_supplier(session, **body.model_dump())
+    await session.commit()
+    return success_response(SupplierRead.model_validate(supplier).model_dump())
+
+
+@router.patch("/suppliers/{supplier_id}")
+async def update_supplier(
+    supplier_id: UUID,
+    body: SupplierUpdate,
+    session: AsyncSession = Depends(get_db_session),
+    _user: User = Depends(require_permission("material.update")),
+):
+    """Update a supplier."""
+    supplier = await supplier_svc.update_supplier(
+        session, supplier_id, **body.model_dump(exclude_unset=True),
+    )
+    await session.commit()
+    return success_response(SupplierRead.model_validate(supplier).model_dump())
+
+
+@router.delete("/suppliers/{supplier_id}", status_code=204)
+async def delete_supplier(
+    supplier_id: UUID,
+    session: AsyncSession = Depends(get_db_session),
+    _user: User = Depends(require_permission("material.delete")),
+):
+    """Soft-delete a supplier that is not associated with materials or receipt lots."""
+    await supplier_svc.delete_supplier(session, supplier_id)
+    await session.commit()
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -158,11 +259,51 @@ async def get_material_lot(
     return success_response(MaterialLotRead.model_validate(lot).model_dump())
 
 
+@router.get("/material-lots/{lot_id}/quality-history")
+async def material_lot_quality_history(
+    lot_id: UUID,
+    cursor: UUID | None = None,
+    limit: int = Query(default=50, ge=1, le=100),
+    session: AsyncSession = Depends(get_db_session),
+    _user: User = Depends(require_permission("material.read")),
+):
+    """Return inventory quality transitions, newest first."""
+    await lot_svc.get_lot(session, lot_id)
+    query = select(MaterialLotQualityEvent).where(MaterialLotQualityEvent.lot_id == lot_id)
+    if cursor is not None:
+        anchor = await session.get(MaterialLotQualityEvent, cursor)
+        if anchor is None or anchor.lot_id != lot_id:
+            raise ValidationException(message="Invalid quality history cursor")
+        query = query.where(or_(
+            MaterialLotQualityEvent.created_at < anchor.created_at,
+            and_(
+                MaterialLotQualityEvent.created_at == anchor.created_at,
+                MaterialLotQualityEvent.id < anchor.id,
+            ),
+        ))
+    result = await session.execute(query.order_by(
+        MaterialLotQualityEvent.created_at.desc(), MaterialLotQualityEvent.id.desc(),
+    ).limit(limit + 1))
+    records = list(result.scalars().all())
+    has_more = len(records) > limit
+    records = records[:limit]
+    return list_response(
+        [{
+            "id": item.id, "lot_id": item.lot_id, "action": item.action,
+            "source": item.source, "actor": item.actor, "comment": item.comment,
+            "inspection_id": item.inspection_id, "created_at": item.created_at,
+        } for item in records],
+        cursor=str(records[-1].id) if has_more else None,
+        limit=limit,
+        has_more=has_more,
+    )
+
+
 @router.post("/material-lots", status_code=201)
 async def create_material_lot(
     body: MaterialLotCreate,
     session: AsyncSession = Depends(get_db_session),
-    _user: User = Depends(require_permission("material.create")),
+    _user: User = Depends(require_permission("inventory.create")),
 ):
     """Create a new material lot (receive material into inventory)."""
     lot = await lot_svc.create_lot(session, **body.model_dump())
@@ -175,12 +316,38 @@ async def update_material_lot(
     lot_id: UUID,
     body: MaterialLotUpdate,
     session: AsyncSession = Depends(get_db_session),
-    _user: User = Depends(require_permission("material.update")),
+    _user: User = Depends(require_permission("inventory.update")),
 ):
     """Update a material lot."""
     lot = await lot_svc.update_lot(
         session, lot_id, **body.model_dump(exclude_unset=True),
     )
+    await session.commit()
+    return success_response(MaterialLotRead.model_validate(lot).model_dump())
+
+
+@router.post("/material-lots/{lot_id}/quarantine")
+async def quarantine_material_lot(
+    lot_id: UUID,
+    body: MaterialLotQualityAction,
+    session: AsyncSession = Depends(get_db_session),
+    user: User = Depends(require_permission("inventory.update")),
+):
+    lot = await lot_svc.quarantine(
+        session, lot_id, source="operator", actor=user.username, comment=body.comment,
+    )
+    await session.commit()
+    return success_response(MaterialLotRead.model_validate(lot).model_dump())
+
+
+@router.post("/material-lots/{lot_id}/release-quarantine")
+async def release_material_lot_quarantine(
+    lot_id: UUID,
+    body: MaterialLotQualityAction,
+    session: AsyncSession = Depends(get_db_session),
+    user: User = Depends(require_permission("quality.release")),
+):
+    lot = await lot_svc.release_quarantine(session, lot_id, actor=user.username, comment=body.comment)
     await session.commit()
     return success_response(MaterialLotRead.model_validate(lot).model_dump())
 

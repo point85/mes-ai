@@ -42,6 +42,10 @@ class SAPSettings(BaseSettings):
         default="/sap/opu/odata4/sap/api_material_srv/srvd_a2x/sap/material/0001",
         description="Material Master OData V4 path",
     )
+    SAP_SUPPLIER_PATH: str = Field(
+        default="/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_Supplier",
+        description="Supplier OData path",
+    )
     SAP_PRODUCT_PATH: str = Field(
         default="/sap/opu/odata4/sap/api_product_srv/srvd_a2x/sap/product/0001",
         description="Product OData V4 path",

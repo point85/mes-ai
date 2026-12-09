@@ -26,6 +26,7 @@ from .dtos import (
     ProcessRouteDTO,
     ProductDefinitionDTO,
     OperationsRequestDTO,
+    SupplierDTO,
     WorkCellDTO,
 )
 from .interfaces import ERPInboundAdapter, ERPOutboundAdapter, ERPTransformLayer
@@ -89,6 +90,13 @@ class MockERPInboundAdapter(ERPInboundAdapter):
     ) -> list[MaterialDefinitionDTO]:
         data = await self._read_fixture("materials.json")
         return [self._transform.to_material(d) for d in data]
+
+    async def sync_suppliers(
+        self, since: datetime | None = None,
+    ) -> list[SupplierDTO]:
+        await self._simulate_latency()
+        self._maybe_fail()
+        return []
 
     async def sync_products(
         self, since: datetime | None = None,

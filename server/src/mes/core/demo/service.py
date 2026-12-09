@@ -1,15 +1,18 @@
 """
 Demo: Orchestration service for seeding demonstration scenarios.
 
-Two demos:
+Three demos:
   CPG (juice bottling, lot/process tracking):
-    - seed_erp_data()   → materials, product, BOM, route, steps, transitions,
-                           step params, data defs, quality test, production orders
+    - seed_erp_data()   → materials, suppliers, product, BOM, route, steps,
+                           transitions, step params, data defs, quality test, orders
     - seed_plant_data() → ISA-95 hierarchy, equipment, state models,
                            equipment-material assignments
   Electronics (PCB assembly, unit/serial tracking):
-    - seed_electronics_erp_data()  → same structure, discrete mfg
+    - seed_electronics_erp_data()  → same structure, suppliers, discrete mfg
     - seed_electronics_plant_data() → dual pick-and-place, SMT line
+  Pharmaceutical (solid-dose, lot/batch tracking):
+    - seed_pharma_erp_data() → same structure, suppliers, pharma process
+    - seed_pharma_plant_data() → cGMP equipment, storage, inventory
 
 All seed functions are fully idempotent — safe to run multiple times.
 """
@@ -23,8 +26,10 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from mes.core.material.models import MaterialDefinition, MaterialLot
-from mes.core.material.service import MaterialLotService, MaterialService
+from mes.core.material.models import MaterialDefinition, MaterialLot, Supplier
+from mes.core.material.service import (
+    MaterialLotService, MaterialService, SupplierService,
+)
 from mes.core.product_def.models import (
     BillOfMaterial, BOMItem, OperationsDefinition,
     OperationsDefinitionProductAssignment, ProcessSegment, SegmentParameter,
@@ -42,6 +47,7 @@ from mes.core.physical_model.models import (
     Site, Area, ProductionLine, WorkCell, Equipment, EquipmentMaterial,
     EquipmentClass, EquipmentClassProperty, EquipmentCapability,
 )
+from mes.core.inventory.exceptions import InvalidTransactionException
 from mes.core.inventory.models import StorageLocation
 from mes.core.inventory.service import (
     InventoryTransactionService, StorageLocationService,
@@ -126,6 +132,77 @@ async def _require_erp_seed(
         )
 
 
+async def _seed_demo_suppliers(
+    session: AsyncSession,
+    *,
+    scenario: str,
+    materials: list[dict[str, Any]],
+    material_ids: dict[str, UUID],
+    material_lots: list[dict[str, Any]],
+) -> tuple[int, int]:
+    """Create suppliers from seeded receipts and associate them to materials."""
+    material_names = {material["code"]: material["name"] for material in materials}
+    supplier_material_codes: dict[str, list[str]] = {}
+    material_supplier_names: dict[str, list[str]] = {}
+
+    for material_lot in material_lots:
+        supplier_name = (material_lot.get("supplier") or "").strip()
+        material_code = material_lot["material_code"]
+        if not supplier_name:
+            continue
+        if material_code not in material_ids:
+            raise ValidationException(
+                message=f"Demo supplier lot references unknown material '{material_code}'",
+                details={"scenario": scenario, "material_code": material_code},
+            )
+        supplier_codes = supplier_material_codes.setdefault(supplier_name, [])
+        if material_code not in supplier_codes:
+            supplier_codes.append(material_code)
+        material_suppliers = material_supplier_names.setdefault(material_code, [])
+        if supplier_name not in material_suppliers:
+            material_suppliers.append(supplier_name)
+
+    suppliers_by_name: dict[str, Supplier] = {}
+    for supplier_name, material_codes in supplier_material_codes.items():
+        supplied_names = sorted(
+            material_names[code]
+            for code in material_codes
+            if code in material_names
+        )
+        description = (
+            f"Supplies {', '.join(supplied_names)} for the {scenario} demo."
+        )
+        suppliers_by_name[supplier_name] = (
+            await SupplierService.get_or_create_local_supplier(
+                session, supplier_name, description=description,
+            )
+        )
+
+    for material_code, supplier_names in material_supplier_names.items():
+        material_id = material_ids[material_code]
+        material = await MaterialService.get_material(session, material_id)
+        supplier_ids = [
+            suppliers_by_name[name].id for name in supplier_names
+        ]
+        merged_supplier_ids = list(dict.fromkeys([
+            *material.supplier_ids,
+            *supplier_ids,
+        ]))
+        update_fields: dict[str, Any] = {
+            "supplier_ids": merged_supplier_ids,
+        }
+        if material.preferred_supplier_id is None and supplier_ids:
+            update_fields["preferred_supplier_id"] = supplier_ids[0]
+        await MaterialService.update_material(
+            session, material_id, **update_fields,
+        )
+
+    return (
+        len(suppliers_by_name),
+        sum(len(names) for names in material_supplier_names.values()),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -143,6 +220,8 @@ async def seed_erp_data(session: AsyncSession) -> dict[str, Any]:
                                 "segment_parameters": 0, "data_definitions": 0,
                                 "reasons": 0,
                                 "material_lots": 0,
+                                "suppliers": 0,
+                                "material_supplier_links": 0,
                                 "dispositions": 0,
                                 "segment_material_requirements": 0,
                                 "route_material_assignments": 0}
@@ -175,6 +254,16 @@ async def seed_erp_data(session: AsyncSession) -> dict[str, Any]:
             )
             if created:
                 summary["material_lots"] += 1
+
+    supplier_count, supplier_link_count = await _seed_demo_suppliers(
+        session,
+        scenario="CPG orange juice",
+        materials=D.MATERIALS,
+        material_ids=mat_ids,
+        material_lots=D.MATERIAL_LOTS,
+    )
+    summary["suppliers"] = supplier_count
+    summary["material_supplier_links"] = supplier_link_count
 
     # ── 2. Product ────────────────────────────────────────────────────
     product = await _get_or_create_product(session, _inject_uom_id(D.PRODUCT, uom_ids))
@@ -549,24 +638,18 @@ async def seed_plant_data(session: AsyncSession) -> dict[str, Any]:
             if await _inventory_already_received(session, lot["lot_id"], storage_loc_id):
                 continue
             qty = lot["quantity_on_hand"]
-            # Receive into receiving dock
-            await InventoryTransactionService.receive(
+            received = await _receive_and_putaway_demo_lot(
                 session,
                 material_lot_id=lot["lot_id"],
-                to_location_id=recv_loc_id,
+                receiving_location_id=recv_loc_id,
+                storage_location_id=storage_loc_id,
                 quantity=qty,
                 reason="Demo seed — initial goods receipt",
+                putaway_reason="Demo seed — initial putaway",
+                scenario="CPG",
             )
-            # Putaway to warehouse storage
-            await InventoryTransactionService.putaway(
-                session,
-                material_lot_id=lot["lot_id"],
-                from_location_id=recv_loc_id,
-                to_location_id=storage_loc_id,
-                quantity=qty,
-                reason="Demo seed — initial putaway",
-            )
-            summary["inventory_received"] += 1
+            if received:
+                summary["inventory_received"] += 1
 
     # ── 7. Work Schedule ──────────────────────────────────────────────
     ws_counts = await _seed_four_twelves_schedule(session)
@@ -595,6 +678,8 @@ async def seed_electronics_erp_data(session: AsyncSession) -> dict[str, Any]:
                                 "reasons": 0,
                                 "dispositions": 0,
                                 "material_lots": 0,
+                                "suppliers": 0,
+                                "material_supplier_links": 0,
                                 "segment_material_requirements": 0,
                                 "route_material_assignments": 0}
 
@@ -627,6 +712,16 @@ async def seed_electronics_erp_data(session: AsyncSession) -> dict[str, Any]:
         )
         if created:
             summary["material_lots"] += 1
+
+    supplier_count, supplier_link_count = await _seed_demo_suppliers(
+        session,
+        scenario="SMT electronics",
+        materials=E.MATERIALS,
+        material_ids=mat_ids,
+        material_lots=E.MATERIAL_LOTS,
+    )
+    summary["suppliers"] = supplier_count
+    summary["material_supplier_links"] = supplier_link_count
 
     # ── 2. Product ────────────────────────────────────────────────────
     product = await _get_or_create_product(session, _inject_uom_id(E.PRODUCT, uom_ids))
@@ -929,22 +1024,18 @@ async def seed_electronics_plant_data(session: AsyncSession) -> dict[str, Any]:
             if await _inventory_already_received(session, lot["lot_id"], storage_loc_id):
                 continue
             qty = lot["quantity_on_hand"]
-            await InventoryTransactionService.receive(
+            received = await _receive_and_putaway_demo_lot(
                 session,
                 material_lot_id=lot["lot_id"],
-                to_location_id=recv_loc_id,
+                receiving_location_id=recv_loc_id,
+                storage_location_id=storage_loc_id,
                 quantity=qty,
                 reason="Electronics demo seed — initial goods receipt",
+                putaway_reason="Electronics demo seed — initial putaway",
+                scenario="Electronics",
             )
-            await InventoryTransactionService.putaway(
-                session,
-                material_lot_id=lot["lot_id"],
-                from_location_id=recv_loc_id,
-                to_location_id=storage_loc_id,
-                quantity=qty,
-                reason="Electronics demo seed — initial putaway",
-            )
-            summary["inventory_received"] += 1
+            if received:
+                summary["inventory_received"] += 1
 
     # ── 7. Work Schedule ──────────────────────────────────────────────
     ws_counts = await _seed_four_twelves_schedule(session)
@@ -1032,6 +1123,8 @@ async def seed_pharma_erp_data(session: AsyncSession) -> dict[str, Any]:
         "segment_parameters": 0, "data_definitions": 0,
         "reasons": 0,
         "material_lots": 0,
+        "suppliers": 0,
+        "material_supplier_links": 0,
         "dispositions": 0,
         "segment_material_requirements": 0,
         "route_material_assignments": 0,
@@ -1062,6 +1155,16 @@ async def seed_pharma_erp_data(session: AsyncSession) -> dict[str, Any]:
             )
             if created:
                 summary["material_lots"] += 1
+
+    supplier_count, supplier_link_count = await _seed_demo_suppliers(
+        session,
+        scenario="pharmaceutical",
+        materials=P.MATERIALS,
+        material_ids=mat_ids,
+        material_lots=P.MATERIAL_LOTS,
+    )
+    summary["suppliers"] = supplier_count
+    summary["material_supplier_links"] = supplier_link_count
 
     # ── 2. Product ────────────────────────────────────────────────────
     product = await _get_or_create_product(session, _inject_uom_id(P.PRODUCT, uom_ids))
@@ -1364,22 +1467,18 @@ async def seed_pharma_plant_data(session: AsyncSession) -> dict[str, Any]:
             if await _inventory_already_received(session, lot["lot_id"], storage_loc_id):
                 continue
             qty = lot["quantity_on_hand"]
-            await InventoryTransactionService.receive(
+            received = await _receive_and_putaway_demo_lot(
                 session,
                 material_lot_id=lot["lot_id"],
-                to_location_id=recv_loc_id,
+                receiving_location_id=recv_loc_id,
+                storage_location_id=storage_loc_id,
                 quantity=qty,
                 reason="Pharma demo seed — initial goods receipt",
+                putaway_reason="Pharma demo seed — initial putaway",
+                scenario="Pharma",
             )
-            await InventoryTransactionService.putaway(
-                session,
-                material_lot_id=lot["lot_id"],
-                from_location_id=recv_loc_id,
-                to_location_id=storage_loc_id,
-                quantity=qty,
-                reason="Pharma demo seed — initial putaway",
-            )
-            summary["inventory_received"] += 1
+            if received:
+                summary["inventory_received"] += 1
 
     # ── 7. Work Schedule ──────────────────────────────────────────────
     ws_counts = await _seed_four_twelves_schedule(session)
@@ -1844,6 +1943,46 @@ async def _inventory_already_received(
         ),
     )
     return result.scalar_one_or_none() is not None
+
+
+async def _receive_and_putaway_demo_lot(
+    session: AsyncSession,
+    *,
+    material_lot_id: UUID,
+    receiving_location_id: UUID,
+    storage_location_id: UUID,
+    quantity: float,
+    reason: str,
+    putaway_reason: str,
+    scenario: str,
+) -> bool:
+    try:
+        await InventoryTransactionService.receive(
+            session,
+            material_lot_id=material_lot_id,
+            to_location_id=receiving_location_id,
+            quantity=quantity,
+            reason=reason,
+        )
+    except InvalidTransactionException as exc:
+        if exc.message != "Unit-tracked inventory has already been received":
+            raise
+        logger.warning(
+            "Skipping already-received unit-tracked lot %s during %s demo seed",
+            material_lot_id,
+            scenario,
+        )
+        return False
+
+    await InventoryTransactionService.putaway(
+        session,
+        material_lot_id=material_lot_id,
+        from_location_id=receiving_location_id,
+        to_location_id=storage_location_id,
+        quantity=quantity,
+        reason=putaway_reason,
+    )
+    return True
 
 
 async def _get_or_create_equipment_class(

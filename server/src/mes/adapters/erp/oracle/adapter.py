@@ -22,6 +22,7 @@ from mes.adapters.erp.dtos import (
     ProcessRouteDTO,
     ProductDefinitionDTO,
     OperationsRequestDTO,
+    SupplierDTO,
     WorkCellDTO,
 )
 from mes.adapters.erp.interfaces import ERPInboundAdapter, ERPOutboundAdapter
@@ -94,6 +95,19 @@ class OracleInboundAdapter(ERPInboundAdapter):
             q_filter=";".join(filters),
         )
         return [self._transform.to_material(m) for m in raw_materials]
+
+    async def sync_suppliers(
+        self, since: datetime | None = None,
+    ) -> list[SupplierDTO]:
+        """Fetch supplier master records from Oracle."""
+        filters = []
+        if since:
+            filters.append(f"LastUpdateDate>'{since.isoformat()}'")
+        raw_suppliers = await self._client.get_list(
+            oracle_settings.ORACLE_SUPPLIER_PATH,
+            q_filter=";".join(filters) if filters else None,
+        )
+        return [self._transform.to_supplier(supplier) for supplier in raw_suppliers]
 
     async def sync_products(
         self, since: datetime | None = None,

@@ -47,10 +47,10 @@ export default function PluginListPage() {
   const uninstallMut = useUninstallPlugin();
   const enableMut = useEnablePlugin();
   const disableMut = useDisablePlugin();
-  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
   const [tab, setTab] = useState<Tab>("installed");
 
-  const allPlugins: PluginSummary[] = data?.data ?? [];
+  const allPlugins = useMemo<PluginSummary[]>(() => data?.data ?? [], [data]);
 
   const { available, installed } = useMemo(() => {
     const a: PluginSummary[] = [];
@@ -64,17 +64,15 @@ export default function PluginListPage() {
 
   const list = tab === "installed" ? installed : available;
 
-  const filtered = useMemo(() => {
-    if (!search) return list;
-    const q = search.toLowerCase();
-    return list.filter(
-      (p) =>
-        p.id.toLowerCase().includes(q) ||
-        p.name.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q) ||
-        (p.category && p.category.toLowerCase().includes(q)),
-    );
-  }, [list, search]);
+  const categories = useMemo(
+    () => [...new Set(allPlugins.map((p) => p.category).filter(Boolean))].sort(),
+    [allPlugins],
+  );
+
+  const filtered = useMemo(
+    () => (category ? list.filter((p) => p.category === category) : list),
+    [list, category],
+  );
 
   return (
     <div className="space-y-6">
@@ -113,13 +111,17 @@ export default function PluginListPage() {
             Available ({available.length})
           </button>
         </div>
-        <input
-          type="text"
-          placeholder="Search by name, ID, or category…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+        <select
+          aria-label="Filter by category"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
           className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 w-72"
-        />
+        >
+          <option value="">All categories</option>
+          {categories.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
         <span className="text-xs text-gray-400">
           {filtered.length} plugin{filtered.length !== 1 ? "s" : ""}
         </span>

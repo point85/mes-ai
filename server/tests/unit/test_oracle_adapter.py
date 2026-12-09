@@ -26,6 +26,7 @@ from mes.adapters.erp.dtos import (
     ProcessRouteDTO,
     ProductDefinitionDTO,
     OperationsRequestDTO,
+    SupplierDTO,
     WorkCellDTO,
 )
 from mes.adapters.erp.oracle.config import OracleSettings
@@ -156,6 +157,30 @@ class TestOracleTransformMaterial:
         assert dto.code == "MAT-001"
         assert dto.name == "Test Material"
         assert dto.material_type == "finished"
+
+
+class TestOracleTransformSupplier:
+    def setup_method(self):
+        self.tf = OracleTransformLayer()
+
+    def test_maps_supplier_name_description_and_native_id(self):
+        dto = self.tf.to_supplier({
+            "SupplierId": 1234,
+            "SupplierName": "Acme Inc.",
+            "SupplierDescription": "Raw materials",
+        })
+        assert isinstance(dto, SupplierDTO)
+        assert dto.external_id == "1234"
+        assert dto.name == "Acme Inc."
+        assert dto.description == "Raw materials"
+
+    def test_supplier_number_fallback(self):
+        dto = self.tf.to_supplier({
+            "SupplierNumber": "V-25",
+            "Supplier": "Acme",
+        })
+        assert dto.external_id == "V-25"
+        assert dto.name == "Acme"
 
 
 class TestOracleTransformProduct:
@@ -652,6 +677,21 @@ class TestOracleInboundAdapter:
         assert len(materials) == 1
         assert materials[0].code == "RM-STEEL"
         assert materials[0].material_type == "raw"
+
+    @pytest.mark.asyncio()
+    async def test_sync_suppliers(self, adapter):
+        adapter._client.get_list = AsyncMock(return_value=[
+            {
+                "SupplierId": 42,
+                "SupplierName": "Acme",
+                "SupplierDescription": "Steel",
+            },
+        ])
+        suppliers = await adapter.sync_suppliers()
+        assert suppliers == [
+            SupplierDTO(external_id="42", name="Acme", description="Steel"),
+        ]
+        assert adapter._client.get_list.call_args.args[0]
 
     @pytest.mark.asyncio()
     async def test_sync_products(self, adapter):

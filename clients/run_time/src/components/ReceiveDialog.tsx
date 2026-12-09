@@ -4,10 +4,11 @@ import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
 import {
   createMaterialLot,
   fetchMaterials,
+  fetchSuppliers,
   fetchStorageLocations,
   receiveInventory,
 } from "../api/runtime";
-import type { Material, StorageLocation } from "../types";
+import type { Material, StorageLocation, Supplier } from "../types";
 
 interface Props {
   open: boolean;
@@ -40,13 +41,14 @@ function extractError(err: unknown): string {
 export default function ReceiveDialog({ open, onClose, onReceived }: Props) {
   const [materials, setMaterials] = useState<Material[]>([]);
   const [locations, setLocations] = useState<StorageLocation[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [lotNumber, setLotNumber] = useState("");
   const [materialId, setMaterialId] = useState("");
   const [locationId, setLocationId] = useState("");
   const [quantity, setQuantity] = useState<number | "">("");
   const [receivedDate, setReceivedDate] = useState("");
   const [expiryDate, setExpiryDate] = useState("");
-  const [supplier, setSupplier] = useState("");
+  const [supplierId, setSupplierId] = useState("");
   const [reason, setReason] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,12 +77,13 @@ export default function ReceiveDialog({ open, onClose, onReceived }: Props) {
     setQuantity("");
     setReceivedDate("");
     setExpiryDate("");
-    setSupplier("");
+    setSupplierId("");
     setReason("");
     setError(null);
     pendingLotId.current = null;
     fetchMaterials().then(setMaterials).catch(() => setError("Failed to load materials."));
     fetchStorageLocations().then(setLocations).catch(() => setError("Failed to load storage locations."));
+    fetchSuppliers().then(setSuppliers).catch(() => setError("Failed to load suppliers."));
   }, [open]);
 
   const material = materials.find((m) => m.id === materialId);
@@ -160,7 +163,7 @@ export default function ReceiveDialog({ open, onClose, onReceived }: Props) {
           ...(isUnit ? {} : { quantity_on_hand: quantity === "" ? 0 : quantity }),
           received_date: receivedDate || null,
           expiry_date: expiryDate || null,
-          supplier: supplier.trim() || null,
+          supplier_id: supplierId || null,
         });
         pendingLotId.current = created.id;
       }
@@ -233,7 +236,10 @@ export default function ReceiveDialog({ open, onClose, onReceived }: Props) {
               </div>
               <div>
                 <label htmlFor="receive-supplier" className="mb-1 block text-sm font-medium text-gray-700">Supplier</label>
-                <input id="receive-supplier" type="text" value={supplier} onChange={(e) => setSupplier(e.target.value)} className="input-field" />
+                <select id="receive-supplier" value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="input-field">
+                  <option value="">Select supplier</option>
+                  {suppliers.map((supplierOption) => <option key={supplierOption.id} value={supplierOption.id}>{supplierOption.name}</option>)}
+                </select>
               </div>
               <div>
                 <label htmlFor="receive-reference" className="mb-1 block text-sm font-medium text-gray-700">Reference</label>

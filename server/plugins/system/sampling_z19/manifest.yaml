@@ -1,0 +1,9 @@
+id: sampling-z19
+name: Z1.9 Variable Sampling Plan
+version: "1.0.0"
+description: Custom one-sided and manually configured two-sided unknown-sigma sampling; not a Z1.9 table implementation.
+category: quality
+origin: system
+extension_points:
+  - type: sampling_plan
+    name: z19

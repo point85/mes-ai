@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Sequence
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mes.framework.api.exceptions import NotFoundException
@@ -308,6 +308,11 @@ class InventoryTransactionService:
         Receive material into a location. Creates or increments the
         InventoryBalance at the destination location.
         """
+        from mes.core.quality.sampling_models import SamplingInspection
+
+        lot = await _get_material_lot_svc().lock_lot(session, material_lot_id)
+        if lot.status == "quarantine":
+            raise InvalidTransactionException("A quarantined lot cannot be received; release it first")
         quantity = await _resolve_quantity(session, material_lot_id, quantity)
 
         # Validate destination exists
@@ -330,6 +335,7 @@ class InventoryTransactionService:
         txn = InventoryTransaction(
             transaction_type="receive",
             material_lot_id=material_lot_id,
+            receipt_supplier_id=lot.supplier_id,
             from_location_id=None,
             to_location_id=to_location_id,
             quantity=quantity,
@@ -342,6 +348,16 @@ class InventoryTransactionService:
         session.add(txn)
         await session.flush()
         await InventoryBalanceService.sync_lot_total(session, material_lot_id)
+        from mes.core.quality.sampling_cycles import record_infeasible_plans, start_cycle
+
+        cycle = await start_cycle(session, lot, purpose="initial", actor="system")
+        if cycle is not None:
+            await record_infeasible_plans(session, lot, cycle, "system")
+        if lot.supplier_id is not None:
+            await session.execute(update(SamplingInspection).where(
+                SamplingInspection.lot_id == material_lot_id,
+                SamplingInspection.supplier_id == lot.supplier_id,
+            ).values(lot_received=True))
 
         await event_bus.publish(
             inventory_received(str(material_lot_id), str(to_location_id), quantity),
@@ -462,6 +478,7 @@ class InventoryTransactionService:
         :meth:`MaterialLotService.consume` so that traceability is
         maintained in a single API call.
         """
+        await _get_material_lot_svc().assert_not_quarantined(session, material_lot_id)
         await StorageLocationService.get_location(session, from_location_id)
 
         quantity = await _resolve_quantity(session, material_lot_id, quantity)
@@ -532,15 +549,9 @@ class InventoryTransactionService:
         Removes the quantity held at the location; once nothing remains the
         item becomes ``shipped`` and no longer shows in inventory.
         """
-        from mes.core.material.models import MaterialLot
-
         await StorageLocationService.get_location(session, from_location_id)
 
-        lot = await session.get(MaterialLot, material_lot_id)
-        if lot is None:
-            raise NotFoundException(
-                resource="MaterialLot", resource_id=str(material_lot_id),
-            )
+        lot = await _get_material_lot_svc().assert_not_quarantined(session, material_lot_id)
         if lot.status != "finished":
             raise InvalidTransactionException(
                 f"Only finished inventory can be shipped; '{lot.lot_number}' is {lot.status}",
@@ -595,11 +606,12 @@ class InventoryTransactionService:
         """
         await StorageLocationService.get_location(session, location_id)
 
-        from mes.core.material.models import MaterialLot
         from mes.core.material.exceptions import UnitTrackedRestrictionException
 
-        lot = await session.get(MaterialLot, material_lot_id)
-        if lot is not None and lot.is_unit_tracked:
+        lot = await _get_material_lot_svc().lock_lot(session, material_lot_id)
+        if lot.status == "quarantine":
+            raise InvalidTransactionException("A quarantined lot cannot be adjusted; release it first")
+        if lot.is_unit_tracked:
             raise UnitTrackedRestrictionException(
                 lot.lot_number, "inventory cannot be adjusted",
             )
@@ -609,6 +621,10 @@ class InventoryTransactionService:
         )
         old_qty = balance.quantity_on_hand
         delta = quantity - old_qty
+        from mes.core.quality.sampling_cycles import has_quality_hold
+
+        if await has_quality_hold(session, lot) and delta != 0:
+            raise InvalidTransactionException("Inventory on quality hold cannot be adjusted")
         balance.quantity_on_hand = quantity
 
         now = datetime.now(timezone.utc)
@@ -625,6 +641,12 @@ class InventoryTransactionService:
         session.add(txn)
         await session.flush()
         await InventoryBalanceService.sync_lot_total(session, material_lot_id)
+        if delta > 0:
+            from mes.core.quality.sampling_cycles import record_infeasible_plans, start_cycle
+
+            cycle = await start_cycle(session, lot, purpose="initial", actor="system")
+            if cycle is not None:
+                await record_infeasible_plans(session, lot, cycle, "system")
 
         await event_bus.publish(
             inventory_adjusted(str(material_lot_id), str(location_id), old_qty, quantity),
@@ -655,6 +677,9 @@ class InventoryTransactionService:
         Internal helper for putaway/pick/move — decrements source,
         increments destination, creates transaction record.
         """
+        lot = await _get_material_lot_svc().lock_lot(session, material_lot_id)
+        if lot.status == "quarantine":
+            raise InvalidTransactionException("A quarantined lot cannot be transferred; release it first")
         quantity = await _resolve_quantity(session, material_lot_id, quantity)
 
         if from_location_id == to_location_id:
@@ -663,8 +688,15 @@ class InventoryTransactionService:
             )
 
         # Validate both locations exist
-        await StorageLocationService.get_location(session, from_location_id)
-        await StorageLocationService.get_location(session, to_location_id)
+        source = await StorageLocationService.get_location(session, from_location_id)
+        destination = await StorageLocationService.get_location(session, to_location_id)
+        from mes.core.quality.sampling_cycles import has_quality_hold
+
+        if await has_quality_hold(session, lot) and not (
+            transaction_type == "transfer"
+            and source.location_type == "receiving" and destination.location_type == "storage"
+        ):
+            raise InvalidTransactionException("Inventory on quality hold can only be put away from receiving to storage")
 
         # Decrement source
         source_balance = await InventoryBalanceService._get_or_create_balance(

@@ -22,6 +22,8 @@ export type HelpTopic =
   | "pharmaDemo"
   | "products"
   | "materials"
+  | "samplingPlans"
+  | "suppliers"
   | "routes"
   | "dispositions";
 
@@ -557,6 +559,51 @@ const HELP_CONTENT: Record<HelpTopic, { title: string; body: React.ReactNode }> 
       </div>
     ),
   },
+  samplingPlans: {
+    title: "Sampling Plans",
+    body: (
+      <div className="space-y-3 text-sm text-gray-700 leading-relaxed">
+        <p>
+          A <strong>sampling plan</strong> defines how many items to inspect from a lot and the
+          acceptance criteria. Plans are reusable and can be associated with zero or more materials.
+          A plan can only be calculated while its plugin (Z1.4, Z1.9 or Squeglia) is enabled.
+          Enable at least one of these plugins before creating a plan.
+        </p>
+        <p>
+          <strong>Characteristic</strong> says what is being inspected, and is required. Examples
+          are "outer diameter" and "cosmetic surface blemishes".
+        </p>
+        <p>
+          Custom calculations inspired by the named methods, not certified standard tables.
+          Variable plans use unknown sigma and support one or both limits; check each applicable limit.
+          For both limits, enter
+          the sample size and maximum nonconforming percentage manually; the estimate assumes
+          normally distributed measurements. AQL is recorded for reference only in this mode.
+          Enter quality and risk values as percentages. Inspection switching is not implemented.
+        </p>
+        <h4 className="font-semibold text-gray-900 pt-1">Notes</h4>
+        <ul className="list-disc list-inside space-y-1 text-gray-600">
+          <li>Use the same measurement UOM for specification limits and readings. It may differ from the lot UOM and is not stored or converted.</li>
+          <li>All materials assigned to this plan must use the same UoM.</li>
+          <li>Percentages are rounded for display; full precision is retained until edited.</li>
+        </ul>
+      </div>
+    ),
+  },
+  suppliers: {
+    title: "Suppliers",
+    body: (
+      <div className="space-y-3 text-sm text-gray-700 leading-relaxed">
+        <p>
+          Manage local and ERP supplier records used by materials.
+        </p>
+        <p>
+          A material can have zero or more suppliers, and a supplier can supply zero or more
+          materials. A material may also designate one of its suppliers as the preferred supplier.
+        </p>
+      </div>
+    ),
+  },
   routes: {
     title: "Routes",
     body: (
@@ -632,7 +679,7 @@ export default function HelpDialog({ topic, onClose }: Props) {
     <Dialog open onClose={onClose} className="relative z-50">
       <div className="fixed inset-0 bg-black/30" aria-hidden="true" />
       <div className="fixed inset-0 flex items-center justify-center p-4">
-        <DialogPanel className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
+        <DialogPanel className="max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
           <div className="flex items-center justify-between mb-4">
             <DialogTitle className="text-lg font-semibold text-gray-900">
               {content.title}

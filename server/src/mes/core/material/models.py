@@ -3,6 +3,7 @@ MAT-MGMT: SQLAlchemy models for material management.
 
 Entities:
 - MaterialDefinition: A raw, intermediate, or finished material (item master)
+- Supplier:           A supplier master record, optionally sourced from an ERP
 - MaterialLot:        A specific lot/batch of a material with inventory quantity
 - MaterialConsumption: A record of material consumed by a WIP unit/lot at a step
 """
@@ -12,16 +13,37 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import (
+    Column, Date, DateTime, Float, ForeignKey, Index, Integer, String, Table, Text, Uuid,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from mes.framework.db import BaseModel
+from mes.core.physical_model.models import EquipmentMaterial  # noqa: F401 — needed for relationship
 from mes.core.uom.models import UnitOfMeasure  # noqa: F401 — needed for relationship
 
 
 TRACKING_LOT = "lot"
 TRACKING_UNIT = "unit"
 TRACKING_VALUES = (TRACKING_LOT, TRACKING_UNIT)
+
+material_suppliers = Table(
+    "material_suppliers",
+    BaseModel.metadata,
+    Column(
+        "material_id",
+        Uuid,
+        ForeignKey("material_definitions.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "supplier_id",
+        Uuid,
+        ForeignKey("suppliers.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
 
 
 class MaterialDefinition(BaseModel):
@@ -66,9 +88,17 @@ class MaterialDefinition(BaseModel):
         Integer, nullable=True,
         comment="Shelf life in days from receipt. Null means no expiry.",
     )
+    sampling_unit_size: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+        comment="Quantity in the material UoM represented by one sampling unit",
+    )
     tracking: Mapped[str] = mapped_column(
         String(10), nullable=False, default="lot", server_default="lot",
         comment="Inventory tracking: 'lot' (quantity per lot) or 'unit' (one serial-numbered unit, qty 1)",
+    )
+    preferred_supplier_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("suppliers.id"), nullable=True, index=True,
+        comment="Preferred supplier for this material",
     )
 
     # ── Relationships ───────────────────────────────────────────────
@@ -90,15 +120,78 @@ class MaterialDefinition(BaseModel):
     lots: Mapped[list["MaterialLot"]] = relationship(
         "MaterialLot", back_populates="material", cascade="all, delete-orphan",
     )
+    suppliers: Mapped[list["Supplier"]] = relationship(
+        "Supplier", secondary=material_suppliers, back_populates="materials",
+        lazy="selectin",
+    )
+    preferred_supplier_rel: Mapped["Supplier | None"] = relationship(
+        "Supplier", foreign_keys=[preferred_supplier_id], lazy="selectin",
+    )
     equipment_setups: Mapped[list["EquipmentMaterial"]] = relationship(
         "EquipmentMaterial", back_populates="material",
     )
+
+    @property
+    def supplier_ids(self) -> list[uuid.UUID]:
+        return [supplier.id for supplier in self.suppliers]
 
     def __repr__(self) -> str:
         return (
             f"<MaterialDefinition id={self.id} code={self.code} "
             f"type={self.material_type}>"
         )
+
+
+class Supplier(BaseModel):
+    """A supplier that provides material to the factory."""
+
+    __tablename__ = "suppliers"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_system", "external_id",
+            name="uq_suppliers_source_external_id",
+        ),
+    )
+
+    name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_system: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="local", server_default="local",
+        comment="Source system used to scope the supplier identifier (local, oracle, sap, etc.)",
+    )
+    external_id: Mapped[str] = mapped_column(
+        String(255), nullable=False, default=lambda: str(uuid.uuid4()),
+        comment="Supplier identifier from its source system",
+    )
+
+    lots: Mapped[list["MaterialLot"]] = relationship(
+        "MaterialLot", back_populates="supplier_rel",
+    )
+    materials: Mapped[list["MaterialDefinition"]] = relationship(
+        "MaterialDefinition", secondary=material_suppliers,
+        back_populates="suppliers", lazy="selectin",
+    )
+
+    def __repr__(self) -> str:
+        return f"<Supplier id={self.id} name={self.name}>"
+
+
+class MaterialLotQualityEvent(BaseModel):
+    """Audit record for an inventory lot's quality status transition."""
+
+    __tablename__ = "material_lot_quality_events"
+    __table_args__ = (
+        Index("ix_material_lot_quality_events_lot_created", "lot_id", "created_at", "id"),
+    )
+
+    lot_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("material_lots.id"), nullable=False)
+    action: Mapped[str] = mapped_column(String(20), nullable=False)
+    source: Mapped[str] = mapped_column(String(20), nullable=False)
+    actor: Mapped[str] = mapped_column(String(255), nullable=False)
+    comment: Mapped[str] = mapped_column(Text, nullable=False)
+    inspection_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("sampling_inspections.id"), nullable=True,
+    )
 
 
 class MaterialLot(BaseModel):
@@ -132,7 +225,10 @@ class MaterialLot(BaseModel):
     )
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="available",
-        comment="Lot status: available, reserved, consumed, expired, finished (WIP transferred off its route), shipped",
+        comment="Lot status: available, reserved, consumed, expired, finished, shipped, quarantine",
+    )
+    quarantine_previous_status: Mapped[str | None] = mapped_column(
+        String(20), nullable=True,
     )
     received_date: Mapped[date | None] = mapped_column(
         Date, nullable=True,
@@ -144,13 +240,24 @@ class MaterialLot(BaseModel):
     )
     supplier: Mapped[str | None] = mapped_column(
         String(255), nullable=True,
-        comment="Supplier name or identifier",
+        comment="Supplier name retained for compatibility with existing clients",
+    )
+    supplier_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("suppliers.id"), nullable=True, index=True,
+        comment="Supplier associated with this received material lot",
     )
 
     # ── Relationships ───────────────────────────────────────────────
     material: Mapped["MaterialDefinition"] = relationship(
         "MaterialDefinition", back_populates="lots", lazy="selectin",
     )
+    supplier_rel: Mapped["Supplier | None"] = relationship(
+        "Supplier", back_populates="lots", lazy="selectin",
+    )
+
+    @property
+    def supplier_info(self) -> "Supplier | None":
+        return self.supplier_rel
 
     tracking_override: Mapped[str | None] = mapped_column(
         String(10), nullable=True, default=None,

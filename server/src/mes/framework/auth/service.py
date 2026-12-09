@@ -31,7 +31,7 @@ from .models import Permission, Role, User, UserRole
 
 # Serialises concurrent seed_default_roles calls within the same process.
 # The second caller waits for the first to commit, then finds all roles
-# already present and skips every insert — no database-specific behaviour needed.
+# and default permissions already present; no database-specific behaviour needed.
 _seed_roles_lock = asyncio.Lock()
 
 logger = logging.getLogger("mes.auth")
@@ -66,6 +66,12 @@ DEFAULT_ROLES: dict[str, dict[str, Any]] = {
             "data_collect.record",
             "material.read",
             "material.consume",
+            "inventory.read",
+            "inventory.create",
+            "inventory.update",
+            "inventory.consume",
+            "data.read",
+            "data.collect",
             "performance.read",
             "physical_model.read",
             "product_def.read",
@@ -75,6 +81,10 @@ DEFAULT_ROLES: dict[str, dict[str, Any]] = {
     "viewer": {
         "description": "Read-only access for management and auditors",
         "permissions": ["*.read"],
+    },
+    "integration": {
+        "description": "Service account for ERP integrations",
+        "permissions": ["erp.*"],
     },
 }
 
@@ -364,14 +374,31 @@ class AuthService:
         Called during application startup.
         Idempotent and race-safe: the module-level asyncio.Lock serialises
         concurrent calls within the same process so that only one coroutine
-        performs inserts at a time.  The second caller waits for the first
-        to commit, then finds every role already present and skips cleanly.
+        performs inserts at a time. The second caller waits for the first
+        to commit, then finds seeded roles and permissions already present.
+        Missing default permissions are added to existing system roles.
         Works identically on PostgreSQL, SQL Server, and Oracle.
         """
         async with _seed_roles_lock:
             for role_name, role_def in DEFAULT_ROLES.items():
                 existing = await session.execute(select(Role).where(Role.name == role_name))
-                if existing.scalar_one_or_none() is not None:
+                existing_role = existing.scalar_one_or_none()
+                if existing_role is not None:
+                    if existing_role.is_system:
+                        assigned = await session.execute(
+                            select(Permission.permission).where(
+                                Permission.role_id == existing_role.id
+                            )
+                        )
+                        assigned_permissions = set(assigned.scalars().all())
+                        for permission in role_def["permissions"]:
+                            if permission not in assigned_permissions:
+                                session.add(
+                                    Permission(
+                                        role_id=existing_role.id,
+                                        permission=permission,
+                                    )
+                                )
                     continue
 
                 role = Role(

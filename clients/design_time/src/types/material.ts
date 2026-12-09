@@ -13,6 +13,9 @@ export interface Material {
   uom_id: string;
   uom_symbol: string | null;
   shelf_life_days: number | null;
+  sampling_unit_size: number | null;
+  supplier_ids: string[];
+  preferred_supplier_id: string | null;
   tracking: "lot" | "unit";
   is_active: boolean;
   created_at: string;
@@ -26,6 +29,9 @@ export interface MaterialCreate {
   material_type?: string;
   uom_id: string;
   shelf_life_days?: number | null;
+  sampling_unit_size?: number | null;
+  supplier_ids?: string[];
+  preferred_supplier_id?: string | null;
   tracking?: "lot" | "unit";
 }
 
@@ -36,7 +42,31 @@ export interface MaterialUpdate {
   material_type?: string;
   uom_id?: string;
   shelf_life_days?: number | null;
+  sampling_unit_size?: number | null;
+  supplier_ids?: string[];
+  preferred_supplier_id?: string | null;
   tracking?: "lot" | "unit";
+}
+
+export interface Supplier {
+  id: string;
+  name: string;
+  description: string | null;
+  source_system: string;
+  external_id: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupplierCreate {
+  name: string;
+  description?: string | null;
+}
+
+export interface SupplierUpdate {
+  name?: string;
+  description?: string | null;
 }
 
 // ─── Material Lot ─────────────────────────────────────────────────────

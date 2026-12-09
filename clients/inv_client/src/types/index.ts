@@ -76,6 +76,9 @@ export interface Material {
   tracking_method: TrackingMethod;
   revision: string | null;
   shelf_life_days: number | null;
+  sampling_unit_size: number | null;
+  supplier_ids: string[];
+  preferred_supplier_id: string | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -95,6 +98,8 @@ export interface MaterialLot {
   received_date: string | null;
   expiry_date: string | null;
   supplier: string | null;
+  supplier_id: string | null;
+  supplier_info: Supplier | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -109,6 +114,7 @@ export interface MaterialLotCreate {
   received_date?: string | null;
   expiry_date?: string | null;
   supplier?: string | null;
+  supplier_id?: string | null;
 }
 
 export interface MaterialLotUpdate {
@@ -120,7 +126,19 @@ export interface MaterialLotUpdate {
   received_date?: string | null;
   expiry_date?: string | null;
   supplier?: string | null;
+  supplier_id?: string | null;
   status?: string;
+}
+
+export interface Supplier {
+  id: string;
+  name: string;
+  description: string | null;
+  source_system: string | null;
+  external_id: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 // ── Inventory Balance ────────────────────────────────────────────────

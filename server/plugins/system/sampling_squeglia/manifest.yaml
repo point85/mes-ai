@@ -1,0 +1,9 @@
+id: sampling-squeglia
+name: Squeglia Zero-Acceptance Sampling Plan
+version: "1.0.0"
+description: Custom zero-acceptance sampling; not a Squeglia table implementation.
+category: quality
+origin: system
+extension_points:
+  - type: sampling_plan
+    name: squeglia

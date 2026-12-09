@@ -34,6 +34,8 @@ from mes.core.material.models import (
     MaterialConsumption,
     MaterialDefinition,
     MaterialLot,
+    Supplier,
+    material_suppliers,
 )
 from mes.core.material.schemas import (
     ConsumeRequest,
@@ -44,6 +46,9 @@ from mes.core.material.schemas import (
     MaterialLotUpdate,
     MaterialRead,
     MaterialUpdate,
+    SupplierCreate,
+    SupplierRead,
+    SupplierUpdate,
     MATERIAL_TYPES,
     MATERIAL_LOT_STATUSES,
 )
@@ -62,6 +67,8 @@ def _make_material(**overrides) -> types.SimpleNamespace:
         "material_type": "raw",
         "uom_id": uuid.uuid4(),
         "shelf_life_days": None,
+        "supplier_ids": [],
+        "preferred_supplier_id": None,
         "is_active": True,
         "created_at": datetime.now(timezone.utc),
         "updated_at": datetime.now(timezone.utc),
@@ -128,7 +135,10 @@ class TestMaterialDefinitionModel:
 
     def test_domain_columns_present(self):
         col_names = {c.key for c in MaterialDefinition.__mapper__.columns}
-        for col in ("name", "code", "description", "material_type", "uom_id", "shelf_life_days"):
+        for col in (
+            "name", "code", "description", "material_type", "uom_id",
+            "shelf_life_days", "preferred_supplier_id",
+        ):
             assert col in col_names, f"Missing '{col}'"
 
     def test_code_column_is_unique(self):
@@ -138,6 +148,15 @@ class TestMaterialDefinitionModel:
     def test_lots_relationship(self):
         rels = {r.key for r in MaterialDefinition.__mapper__.relationships}
         assert "lots" in rels
+
+    def test_many_to_many_supplier_relationship(self):
+        material_rels = {r.key for r in MaterialDefinition.__mapper__.relationships}
+        supplier_rels = {r.key for r in Supplier.__mapper__.relationships}
+        assert "suppliers" in material_rels
+        assert "materials" in supplier_rels
+        assert material_suppliers.primary_key.columns.keys() == [
+            "material_id", "supplier_id",
+        ]
 
     def test_repr(self):
         obj = _make_material()
@@ -260,6 +279,8 @@ class TestMaterialCreateSchema:
         assert s.revision is None
         assert s.shelf_life_days is None
         assert s.description is None
+        assert s.supplier_ids == []
+        assert s.preferred_supplier_id is None
 
     def test_all_material_types_accepted(self):
         for mtype in MATERIAL_TYPES:
@@ -311,6 +332,15 @@ class TestMaterialUpdateSchema:
         assert s.description == "Updated desc"
         assert s.name is None
         assert s.code is None
+
+    def test_supplier_fields_can_be_updated(self):
+        supplier_id = uuid.uuid4()
+        s = MaterialUpdate(
+            supplier_ids=[supplier_id],
+            preferred_supplier_id=supplier_id,
+        )
+        assert s.supplier_ids == [supplier_id]
+        assert s.preferred_supplier_id == supplier_id
 
     def test_code_with_spaces_rejected(self):
         with pytest.raises(ValidationError):
@@ -387,6 +417,53 @@ class TestMaterialLotReadSchema:
         assert s.received_date is None
         assert s.expiry_date is None
         assert s.supplier is None
+
+    def test_supplier_association_is_nested(self):
+        supplier = types.SimpleNamespace(
+            id=uuid.uuid4(),
+            name="Acme Inc.",
+            description="Steel supplier",
+            source_system="sap",
+            external_id="100042",
+            is_active=True,
+            created_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
+        )
+        obj = _make_lot(supplier_id=supplier.id, supplier_info=supplier)
+        s = MaterialLotRead.model_validate(obj, from_attributes=True)
+        assert s.supplier_id == supplier.id
+        assert s.supplier_info is not None
+        assert s.supplier_info.name == "Acme Inc."
+
+
+class TestSupplierSchemas:
+    def test_create_trims_name(self):
+        supplier = SupplierCreate(name="  Acme Inc.  ", description="Steel supplier")
+        assert supplier.name == "Acme Inc."
+
+    def test_blank_name_rejected(self):
+        with pytest.raises(ValidationError):
+            SupplierCreate(name="   ")
+
+    def test_read_exposes_erp_identity(self):
+        now = datetime.now(timezone.utc)
+        obj = types.SimpleNamespace(
+            id=uuid.uuid4(),
+            name="Acme Inc.",
+            description="Steel supplier",
+            source_system="oracle",
+            external_id="SUP-100",
+            is_active=True,
+            created_at=now,
+            updated_at=now,
+        )
+        result = SupplierRead.model_validate(obj, from_attributes=True)
+        assert result.source_system == "oracle"
+        assert result.external_id == "SUP-100"
+
+    def test_update_allows_description_clear(self):
+        update = SupplierUpdate(description=None)
+        assert update.model_dump(exclude_unset=True) == {"description": None}
 
 
 class TestMaterialLotUpdateSchema:
@@ -585,6 +662,195 @@ class TestMaterialServiceImports:
         ):
             assert hasattr(MaterialLotService, method), f"Missing {method}"
 
+    def test_supplier_model_and_service(self):
+        from mes.core.material.service import SupplierService
+
+        assert Supplier.__tablename__ == "suppliers"
+        assert hasattr(SupplierService, "upsert_erp_supplier")
+
+
+class TestSupplierPersistence:
+    @pytest.mark.asyncio
+    async def test_supplier_material_directory_includes_all_associations(self):
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+        from mes.core.material.routes import supplier_material_directory
+        from mes.core.uom.models import UnitOfMeasure
+        from mes.framework.db.base import Base
+
+        engine = create_async_engine("sqlite+aiosqlite://")
+        try:
+            tables = [UnitOfMeasure.__table__, MaterialDefinition.__table__, Supplier.__table__, material_suppliers]
+            async with engine.begin() as connection:
+                await connection.run_sync(lambda sync: Base.metadata.create_all(sync, tables=tables))
+            async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+                uom = UnitOfMeasure(symbol="EA", name="Each", uom_type="count")
+                suppliers = [Supplier(name=f"Supplier {i:03}", external_id=str(i)) for i in range(201)]
+                inactive = Supplier(name="Inactive", external_id="inactive", is_active=False)
+                session.add_all([uom, *suppliers, inactive])
+                await session.flush()
+                material = MaterialDefinition(
+                    code="MAT", name="Coating", uom_id=uom.id, suppliers=[suppliers[0], suppliers[200], inactive],
+                )
+                unassigned = MaterialDefinition(code="NONE", name="Unassigned", uom_id=uom.id)
+                inactive_material = MaterialDefinition(
+                    code="OLD", name="Inactive", uom_id=uom.id, suppliers=[suppliers[0]], is_active=False,
+                )
+                more_materials = [
+                    MaterialDefinition(code=f"M{i:03}", name=f"Material {i:03}", uom_id=uom.id, suppliers=[suppliers[0]])
+                    for i in range(201)
+                ]
+                session.add_all([material, unassigned, inactive_material, *more_materials])
+                await session.commit()
+
+                data = (await supplier_material_directory(session, None))["data"]
+                assert len(data["suppliers"]) == 201
+                assert len(data["materials"]) == 202
+                assert set(data["materials"][0]["supplier_ids"]) == {suppliers[0].id, suppliers[200].id}
+                assert data["materials"][0]["name"] == "Coating"
+        finally:
+            await engine.dispose()
+
+    @pytest.mark.asyncio
+    async def test_erp_upsert_is_source_scoped_and_material_lot_links_supplier(self):
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+        from sqlalchemy import select
+        from sqlalchemy.orm import selectinload
+
+        from mes.core.material.service import (
+            MaterialLotService, MaterialService, SupplierService,
+        )
+        from mes.core.uom.models import UnitOfMeasure
+        from mes.framework.db.base import Base
+
+        engine = create_async_engine("sqlite+aiosqlite://")
+        try:
+            tables = [
+                UnitOfMeasure.__table__,
+                MaterialDefinition.__table__,
+                Supplier.__table__,
+                material_suppliers,
+                MaterialLot.__table__,
+            ]
+            async with engine.begin() as connection:
+                await connection.run_sync(
+                    lambda sync_connection: Base.metadata.create_all(
+                        sync_connection, tables=tables,
+                    )
+                )
+
+            async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+                uom = UnitOfMeasure(symbol="EA", name="Each", uom_type="count")
+                session.add(uom)
+                await session.flush()
+                material = MaterialDefinition(
+                    name="Steel", code="STL-01", uom_id=uom.id,
+                )
+                session.add(material)
+                await session.flush()
+
+                oracle_supplier = await SupplierService.upsert_erp_supplier(
+                    session,
+                    source_system="oracle",
+                    external_id="SUP-1",
+                    name="Acme",
+                    description="Initial description",
+                )
+                same_supplier = await SupplierService.upsert_erp_supplier(
+                    session,
+                    source_system="oracle",
+                    external_id="SUP-1",
+                    name="Acme Metals",
+                    description="Updated description",
+                )
+                sap_supplier = await SupplierService.upsert_erp_supplier(
+                    session,
+                    source_system="sap",
+                    external_id="SUP-1",
+                    name="Acme SAP",
+                    description=None,
+                )
+                material = await MaterialService.update_material(
+                    session,
+                    material.id,
+                    supplier_ids=[oracle_supplier.id, sap_supplier.id],
+                    preferred_supplier_id=oracle_supplier.id,
+                )
+                second_material = await MaterialService.create_material(
+                    session,
+                    name="Steel Sheet",
+                    code="STL-02",
+                    uom_id=uom.id,
+                    supplier_ids=[oracle_supplier.id],
+                )
+                unassigned_material = await MaterialService.create_material(
+                    session,
+                    name="Steel Coil",
+                    code="STL-03",
+                    uom_id=uom.id,
+                )
+                lot = await MaterialLotService.create_lot(
+                    session,
+                    material_id=material.id,
+                    lot_number="LOT-1",
+                    supplier_id=oracle_supplier.id,
+                )
+                local_lot = await MaterialLotService.create_lot(
+                    session,
+                    material_id=material.id,
+                    lot_number="LOT-2",
+                    supplier="Legacy Vendor",
+                )
+                await session.commit()
+
+                saved_lot = await MaterialLotService.get_lot(session, lot.id)
+                result = await session.execute(
+                    select(Supplier)
+                    .where(Supplier.id == oracle_supplier.id)
+                    .options(selectinload(Supplier.materials))
+                )
+                supplier_with_materials = result.scalar_one()
+                result = await session.execute(
+                    select(Supplier)
+                    .where(Supplier.id == local_lot.supplier_id)
+                    .options(selectinload(Supplier.materials))
+                )
+                supplier_without_materials = result.scalar_one()
+                assert same_supplier.id == oracle_supplier.id
+                assert sap_supplier.id != oracle_supplier.id
+                assert set(material.supplier_ids) == {
+                    oracle_supplier.id, sap_supplier.id,
+                }
+                assert material.preferred_supplier_id == oracle_supplier.id
+                material_read = MaterialRead.model_validate(
+                    material, from_attributes=True,
+                )
+                assert set(material_read.supplier_ids) == {
+                    oracle_supplier.id, sap_supplier.id,
+                }
+                assert material_read.preferred_supplier_id == oracle_supplier.id
+                assert unassigned_material.supplier_ids == []
+                assert {
+                    associated_material.id
+                    for associated_material in supplier_with_materials.materials
+                } == {material.id, second_material.id}
+                assert supplier_without_materials.materials == []
+                assert saved_lot.supplier_info.name == "Acme Metals"
+                assert saved_lot.supplier_id == oracle_supplier.id
+                assert local_lot.supplier_info.name == "Legacy Vendor"
+                assert local_lot.supplier_info.source_system == "local"
+                assert local_lot.supplier_info.external_id
+                from mes.framework.api.exceptions import ConflictException
+
+                unused_supplier = await SupplierService.create_supplier(
+                    session, name="Unused Vendor",
+                )
+                await SupplierService.delete_supplier(session, unused_supplier.id)
+                assert unused_supplier.is_active is False
+                with pytest.raises(ConflictException):
+                    await SupplierService.delete_supplier(session, oracle_supplier.id)
+        finally:
+            await engine.dispose()
+
 
 class TestMaterialRouterImports:
     """Verify that the router can be imported and has expected routes."""
@@ -604,6 +870,18 @@ class TestMaterialRouterImports:
         paths = [r.path for r in router.routes if hasattr(r, "path")]
         assert "/api/v1/material-lots" in paths
         assert "/api/v1/material-lots/{lot_id}" in paths
+
+    def test_router_has_supplier_routes(self):
+        from mes.core.material.routes import router
+        routes = {
+            (route.path, method)
+            for route in router.routes
+            for method in getattr(route, "methods", set())
+        }
+        assert ("/api/v1/suppliers", "GET") in routes
+        assert ("/api/v1/suppliers", "POST") in routes
+        assert ("/api/v1/suppliers/{supplier_id}", "PATCH") in routes
+        assert ("/api/v1/suppliers/{supplier_id}", "DELETE") in routes
 
     def test_router_has_consume_route(self):
         from mes.core.material.routes import router

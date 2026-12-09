@@ -24,6 +24,7 @@ class OracleSettings(BaseSettings):
         MES_ORACLE_PLANT_CODE            Plant/site code
         MES_ORACLE_WORK_ORDER_PATH       REST path for work orders
         MES_ORACLE_ITEM_PATH             REST path for inventory items
+        MES_ORACLE_SUPPLIER_PATH         REST path for suppliers
         MES_ORACLE_STRUCTURE_PATH        REST path for item structures (BOMs)
         MES_ORACLE_WORK_CENTER_PATH      REST path for work centers
         MES_ORACLE_ROUTING_PATH          REST path for routings
@@ -58,6 +59,10 @@ class OracleSettings(BaseSettings):
     ORACLE_ITEM_PATH: str = Field(
         default="/fscmRestApi/resources/11.13.18.05/inventoryItemsV2",
         description="Inventory Items REST path",
+    )
+    ORACLE_SUPPLIER_PATH: str = Field(
+        default="/fscmRestApi/resources/11.13.18.05/suppliers",
+        description="Suppliers REST path",
     )
     ORACLE_STRUCTURE_PATH: str = Field(
         default="/fscmRestApi/resources/11.13.18.05/itemStructures",

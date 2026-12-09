@@ -10,6 +10,9 @@ import type {
   MaterialLot,
   MaterialLotCreate,
   MaterialLotUpdate,
+  Supplier,
+  SupplierCreate,
+  SupplierUpdate,
   ApiResponse,
   ApiListResponse,
 } from "../types";
@@ -42,6 +45,69 @@ export async function updateMaterial(id: string, body: MaterialUpdate): Promise<
 
 export async function deleteMaterial(id: string): Promise<void> {
   await api.delete(`/materials/${id}`);
+}
+
+// ─── Suppliers ────────────────────────────────────────────────────────
+
+export interface SupplierMaterialDirectory {
+  suppliers: Supplier[];
+  materials: { id: string; name: string; code: string; supplier_ids: string[] }[];
+}
+
+export async function fetchSupplierMaterialDirectory(): Promise<SupplierMaterialDirectory> {
+  const { data } = await api.get<ApiResponse<SupplierMaterialDirectory>>("/suppliers/material-directory");
+  return data.data;
+}
+
+export interface SupplierQualityFailure {
+  inspected_at: string;
+  lot_number: string;
+  supplier_name: string | null;
+  plan_name: string;
+  sampling_plan_type: string;
+  material_name: string;
+  characteristic: string;
+  severity: string | null;
+  units_inspected: number;
+}
+
+export interface SupplierQualityReport {
+  supplier: Pick<Supplier, "id" | "name" | "description" | "source_system" | "external_id">;
+  lots_received: number;
+  lots_inspected: number;
+  failures: SupplierQualityFailure[];
+}
+
+export async function fetchSupplierQualityReport(id: string): Promise<SupplierQualityReport> {
+  const { data } = await api.get<ApiResponse<SupplierQualityReport>>(`/sampling-plans/supplier-report/${id}`);
+  return data.data;
+}
+
+export async function fetchSuppliers(): Promise<ApiListResponse<Supplier>> {
+  const { data } = await api.get<ApiListResponse<Supplier>>("/suppliers", {
+    params: { limit: "200" },
+  });
+  return data;
+}
+
+export async function createSupplier(body: SupplierCreate): Promise<Supplier> {
+  const { data } = await api.post<ApiResponse<Supplier>>("/suppliers", body);
+  return data.data;
+}
+
+export async function updateSupplier(
+  id: string,
+  body: SupplierUpdate,
+): Promise<Supplier> {
+  const { data } = await api.patch<ApiResponse<Supplier>>(
+    `/suppliers/${id}`,
+    body,
+  );
+  return data.data;
+}
+
+export async function deleteSupplier(id: string): Promise<void> {
+  await api.delete(`/suppliers/${id}`);
 }
 
 // ─── Material Lots ────────────────────────────────────────────────────

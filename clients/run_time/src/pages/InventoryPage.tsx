@@ -9,7 +9,10 @@ import {
   fetchMaterialLots,
   createMaterialLot,
   updateMaterialLot,
+  quarantineMaterialLot,
+  releaseMaterialLotQuarantine,
   fetchMaterials,
+  fetchSuppliers,
   receiveInventory,
   moveInventory,
   consumeInventory,
@@ -18,7 +21,7 @@ import {
 } from "../api/runtime";
 import { printInventoryHistoryReport } from "../components/InventoryHistoryReport";
 import ReceiveDialog from "../components/ReceiveDialog";
-import type { InventoryTransaction, InventoryBalance, StorageLocation, MaterialLot, Material } from "../types";
+import type { InventoryTransaction, InventoryBalance, StorageLocation, MaterialLot, Material, Supplier } from "../types";
 
 function TrackingIcon({ method }: { method?: string }) {
   return method === "unit" ? (
@@ -48,7 +51,7 @@ const TYPE_COLORS: Record<string, string> = {
 };
 
 type PageTab = "operations" | "balances" | "log" | "lots";
-type OpType = "receive" | "move" | "consume" | "adjust" | "ship";
+type OpType = "receive" | "move" | "consume" | "adjust" | "ship" | "hold" | "release";
 
 const OP_LABELS: { id: OpType; label: string; color: string }[] = [
   { id: "receive", label: "Receive", color: "bg-green-600 hover:bg-green-700" },
@@ -56,13 +59,16 @@ const OP_LABELS: { id: OpType; label: string; color: string }[] = [
   { id: "consume", label: "Consume", color: "bg-red-600 hover:bg-red-700" },
   { id: "adjust", label: "Adjust", color: "bg-gray-600 hover:bg-gray-700" },
   { id: "ship", label: "Ship", color: "bg-teal-600 hover:bg-teal-700" },
+  { id: "hold", label: "Manual Hold", color: "bg-amber-700 hover:bg-amber-800" },
+  { id: "release", label: "Release", color: "bg-indigo-600 hover:bg-indigo-700" },
 ];
 
 // ── Helpers ──────────────────────────────────────────────────────
 
 function extractError(err: unknown): string {
   if (err && typeof err === "object" && "response" in err) {
-    const resp = (err as { response?: { data?: { message?: string; detail?: unknown } } }).response;
+    const resp = (err as { response?: { data?: { message?: string; detail?: unknown; error?: { message?: string } } } }).response;
+    if (resp?.data?.error?.message) return resp.data.error.message;
     if (resp?.data?.message) return resp.data.message;
     if (resp?.data?.detail) {
       if (typeof resp.data.detail === "string") return resp.data.detail;
@@ -78,14 +84,16 @@ export default function InventoryPage() {
   const [tab, setTab] = useState<PageTab>("operations");
   const [locations, setLocations] = useState<StorageLocation[]>([]);
   const [lots, setLots] = useState<MaterialLot[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [locationMap, setLocationMap] = useState<Map<string, StorageLocation>>(new Map());
   const [lotMap, setLotMap] = useState<Map<string, MaterialLot>>(new Map());
   const [materialMap, setMaterialMap] = useState<Map<string, Material>>(new Map());
 
   const loadRefData = useCallback(async () => {
-    const [locs, mLots, mats] = await Promise.all([fetchStorageLocations(), fetchAllMaterialLotsIncludingShipped(), fetchMaterials()]);
+    const [locs, mLots, mats, supplierList] = await Promise.all([fetchStorageLocations(), fetchAllMaterialLotsIncludingShipped(), fetchMaterials(), fetchSuppliers()]);
     setLocations(locs);
     setLots(mLots.filter((l) => l.status !== "shipped"));
+    setSuppliers(supplierList);
     setLocationMap(new Map(locs.map((l) => [l.id, l])));
     setLotMap(new Map(mLots.map((l) => [l.id, l])));
     setMaterialMap(new Map(mats.map((m) => [m.id, m])));
@@ -136,7 +144,7 @@ export default function InventoryPage() {
         <TransactionLog locationMap={locationMap} locName={locName} lotLabel={lotLabel} />
       )}
       {tab === "lots" && (
-        <LotsPanel onChanged={loadRefData} />
+        <LotsPanel onChanged={loadRefData} suppliers={suppliers} />
       )}
     </div>
   );
@@ -168,10 +176,14 @@ function OperationsPanel({
   const [reason, setReason] = useState("");
 
   const selectedLot = lots.find((l) => l.id === lotId);
+  const qualityAction = op === "hold" || op === "release";
+  const operationLabel = OP_LABELS.find((item) => item.id === op)?.label ?? op;
   // Unit-tracked (serial number) items are always one each, so quantity is never entered.
-  const hideQuantity = selectedLot?.tracking_method === "unit" || op === "ship";
+  const hideQuantity = selectedLot?.tracking_method === "unit" || op === "ship" || qualityAction;
   const inStock = (l: MaterialLot) => l.status === "available" || l.status === "reserved";
   const availableLots = lots.filter((l) => {
+    if (op === "hold") return !["quarantine", "consumed", "shipped"].includes(l.status);
+    if (op === "release") return !["consumed", "shipped"].includes(l.status);
     if (op === "ship") return l.status === "finished";
     if (op === "receive") return inStock(l);
     if (op === "adjust") return inStock(l) && l.tracking_method !== "unit";
@@ -202,6 +214,11 @@ function OperationsPanel({
     const qty = hideQuantity ? 1 : parseFloat(quantity);
     if (isNaN(qty) || qty <= 0) {
       setError("Quantity must be a positive number");
+      setSubmitting(false);
+      return;
+    }
+    if (qualityAction && !reason.trim()) {
+      setError("A reason is required for this quality action");
       setSubmitting(false);
       return;
     }
@@ -253,10 +270,15 @@ function OperationsPanel({
             reason: reason || undefined,
           });
           break;
+        case "hold":
+          await quarantineMaterialLot(lotId, reason.trim());
+          break;
+        case "release":
+          await releaseMaterialLotQuarantine(lotId, reason.trim());
+          break;
       }
       const lotName = lots.find((l) => l.id === lotId)?.lot_number ?? lotId.slice(0, 8);
-      const opName = op.charAt(0).toUpperCase() + op.slice(1);
-      setSuccess(hideQuantity ? `${opName} of ${lotName} completed.` : `${opName} of ${qty} for lot ${lotName} completed.`);
+      setSuccess(hideQuantity ? `${operationLabel} of ${lotName} completed.` : `${operationLabel} of ${qty} for lot ${lotName} completed.`);
       reset();
       onSuccess();
     } catch (err) {
@@ -267,8 +289,8 @@ function OperationsPanel({
   };
 
   // Determine which fields to show per operation
-  const needsFrom = op !== "receive";
-  const needsTo = op !== "consume" && op !== "adjust" && op !== "ship";
+  const needsFrom = !qualityAction && op !== "receive";
+  const needsTo = !qualityAction && op !== "consume" && op !== "adjust" && op !== "ship";
   const fromLabel = op === "adjust" ? "Location" : "From Location";
 
   return (
@@ -279,6 +301,7 @@ function OperationsPanel({
           <button
             key={o.id}
             onClick={() => switchOp(o.id)}
+            disabled={submitting}
             className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${
               op === o.id
                 ? `${o.color} text-white`
@@ -306,12 +329,13 @@ function OperationsPanel({
 
       {/* Form */}
       <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow p-5 space-y-4">
-        <h3 className="text-lg font-semibold text-gray-700 capitalize">{op} Inventory</h3>
+        <h3 className="text-lg font-semibold text-gray-700">{operationLabel} Inventory</h3>
 
         {/* Material Lot */}
         <div>
-          <label className="block text-sm font-medium text-gray-600 mb-1">Inventory Item</label>
+          <label htmlFor="operation-inventory-item" className="block text-sm font-medium text-gray-600 mb-1">Inventory Item</label>
           <select
+            id="operation-inventory-item"
             value={lotId}
             onChange={(e) => setLotId(e.target.value)}
             required
@@ -325,6 +349,7 @@ function OperationsPanel({
             ))}
           </select>
         </div>
+        {op === "release" && <p className="text-sm text-gray-600">Release also overrides any active inspection hold, even if inspections are incomplete.</p>}
 
         {/* From Location */}
         {needsFrom && (
@@ -385,27 +410,28 @@ function OperationsPanel({
 
         {/* Reason */}
         <div>
-          <label className="block text-sm font-medium text-gray-600 mb-1">
-            {op === "ship" ? "Reference" : "Reason"} {op === "adjust" && <span className="text-red-500">*</span>}
+          <label htmlFor="operation-reason" className="block text-sm font-medium text-gray-600 mb-1">
+            {op === "ship" ? "Reference" : "Reason"} {(op === "adjust" || qualityAction) && <span className="text-red-500">*</span>}
           </label>
           <input
+            id="operation-reason"
             type="text"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            required={op === "adjust"}
-            placeholder={op === "adjust" ? "Reason required for adjustments" : "Optional reason or note"}
+            required={op === "adjust" || qualityAction}
+            placeholder={qualityAction ? "Reason required for quality action" : op === "adjust" ? "Reason required for adjustments" : "Optional reason or note"}
             className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
 
         <button
           type="submit"
-          disabled={submitting}
+          disabled={submitting || (qualityAction && !reason.trim())}
           className={`w-full py-2.5 rounded-md text-white text-sm font-medium transition-colors disabled:opacity-50 ${
             OP_LABELS.find((o) => o.id === op)?.color ?? "bg-indigo-600 hover:bg-indigo-700"
           }`}
         >
-          {submitting ? "Processing…" : `Submit ${op.charAt(0).toUpperCase() + op.slice(1)}`}
+          {submitting ? "Processing…" : `Submit ${operationLabel}`}
         </button>
       </form>
     </div>
@@ -711,7 +737,7 @@ function TransactionLog({
 
 // ── Material Lots Panel ──────────────────────────────────────────
 
-const LOT_STATUSES = ["available", "reserved", "consumed", "expired", "finished", "shipped"] as const;
+const LOT_STATUSES = ["available", "reserved", "consumed", "expired", "finished", "shipped", "quarantine"] as const;
 type LotStatus = typeof LOT_STATUSES[number];
 
 const STATUS_COLORS: Record<string, string> = {
@@ -721,6 +747,7 @@ const STATUS_COLORS: Record<string, string> = {
   expired: "bg-red-100 text-red-700",
   finished: "bg-teal-100 text-teal-700",
   shipped: "bg-slate-100 text-slate-600",
+  quarantine: "bg-amber-100 text-amber-800",
 };
 
 interface LotFormState {
@@ -729,7 +756,7 @@ interface LotFormState {
   quantity_on_hand: string;
   received_date: string;
   expiry_date: string;
-  supplier: string;
+  supplier_id: string;
   status: LotStatus;
 }
 
@@ -739,7 +766,7 @@ const EMPTY_LOT_FORM: LotFormState = {
   quantity_on_hand: "0",
   received_date: "",
   expiry_date: "",
-  supplier: "",
+  supplier_id: "",
   status: "available",
 };
 
@@ -751,11 +778,12 @@ function toDateInput(iso: string | null | undefined): string {
 interface LotFormDialogProps {
   lot: MaterialLot | null;
   materials: Material[];
+  suppliers: Supplier[];
   onClose: () => void;
   onSaved: () => void;
 }
 
-function LotFormDialog({ lot, materials, onClose, onSaved }: LotFormDialogProps) {
+function LotFormDialog({ lot, materials, suppliers, onClose, onSaved }: LotFormDialogProps) {
   const isEdit = !!lot;
   const [form, setForm] = useState<LotFormState>(
     lot
@@ -765,7 +793,7 @@ function LotFormDialog({ lot, materials, onClose, onSaved }: LotFormDialogProps)
           quantity_on_hand: String(lot.quantity_on_hand),
           received_date: toDateInput(lot.received_date),
           expiry_date: toDateInput(lot.expiry_date),
-          supplier: lot.supplier ?? "",
+          supplier_id: lot.supplier_id ?? "",
           status: (LOT_STATUSES as readonly string[]).includes(lot.status)
             ? (lot.status as LotStatus)
             : "available",
@@ -799,13 +827,15 @@ function LotFormDialog({ lot, materials, onClose, onSaved }: LotFormDialogProps)
     try {
       const payload = {
         lot_number: form.lot_number.trim(),
-        ...(isUnit ? {} : { quantity_on_hand: qty }),
+        ...(isUnit || lot?.status === "quarantine" ? {} : { quantity_on_hand: qty }),
         received_date: form.received_date || null,
         expiry_date: form.expiry_date || null,
-        supplier: form.supplier.trim() || null,
+        supplier_id: form.supplier_id || null,
       };
       if (isEdit) {
-        await updateMaterialLot(lot!.id, { ...payload, status: form.status });
+        await updateMaterialLot(lot!.id, {
+          ...payload, ...(lot!.status === "quarantine" ? {} : { status: form.status }),
+        });
       } else {
         await createMaterialLot({ material_id: form.material_id, ...payload });
       }
@@ -876,6 +906,7 @@ function LotFormDialog({ lot, materials, onClose, onSaved }: LotFormDialogProps)
                   min="0"
                   value={form.quantity_on_hand}
                   onChange={set("quantity_on_hand")}
+                  disabled={lot?.status === "quarantine"}
                   className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                 />
               </div>}
@@ -910,12 +941,14 @@ function LotFormDialog({ lot, materials, onClose, onSaved }: LotFormDialogProps)
               <label className="block text-sm font-medium text-gray-700">
                 Supplier <span className="text-gray-400">(optional)</span>
               </label>
-              <input
-                value={form.supplier}
-                onChange={set("supplier")}
-                className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-                placeholder="Acme Supplies, Inc."
-              />
+              <select
+                value={form.supplier_id}
+                onChange={set("supplier_id")}
+                className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+              >
+                <option value="">Select supplier</option>
+                {suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
+              </select>
             </div>
 
             {isEdit && (
@@ -924,10 +957,11 @@ function LotFormDialog({ lot, materials, onClose, onSaved }: LotFormDialogProps)
                 <select
                   value={form.status}
                   onChange={set("status")}
+                  disabled={lot?.status === "quarantine"}
                   className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                 >
                   {LOT_STATUSES.map((s) => (
-                    <option key={s} value={s}>{s}</option>
+                    <option key={s} value={s} disabled={s === "quarantine"}>{s}</option>
                   ))}
                 </select>
                 <p className="mt-1 text-xs text-gray-400">
@@ -959,7 +993,7 @@ function LotFormDialog({ lot, materials, onClose, onSaved }: LotFormDialogProps)
   );
 }
 
-function LotsPanel({ onChanged }: { onChanged: () => void }) {
+function LotsPanel({ onChanged, suppliers }: { onChanged: () => void; suppliers: Supplier[] }) {
   const [lots, setLots] = useState<MaterialLot[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [loading, setLoading] = useState(false);
@@ -968,6 +1002,10 @@ function LotsPanel({ onChanged }: { onChanged: () => void }) {
   const [statusFilter, setStatusFilter] = useState("");
   const [dialogLot, setDialogLot] = useState<MaterialLot | null>(null);
   const [receiveOpen, setReceiveOpen] = useState(false);
+  const [qualityLot, setQualityLot] = useState<MaterialLot | null>(null);
+  const [qualityComment, setQualityComment] = useState("");
+  const [qualityError, setQualityError] = useState<string | null>(null);
+  const [qualitySaving, setQualitySaving] = useState(false);
 
   const matById = useMemo(() => {
     const map = new Map<string, Material>();
@@ -1001,6 +1039,27 @@ function LotsPanel({ onChanged }: { onChanged: () => void }) {
       await printInventoryHistoryReport(lot, matById.get(lot.material_id));
     } catch {
       setError("Failed to generate the inventory history report.");
+    }
+  };
+
+  const submitQualityAction = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!qualityLot || !qualityComment.trim()) return;
+    setQualitySaving(true);
+    setQualityError(null);
+    try {
+      if (qualityLot.status === "quarantine") {
+        await releaseMaterialLotQuarantine(qualityLot.id, qualityComment);
+      } else {
+        await quarantineMaterialLot(qualityLot.id, qualityComment);
+      }
+      setQualityLot(null);
+      await load();
+      onChanged();
+    } catch (err) {
+      setQualityError(extractError(err));
+    } finally {
+      setQualitySaving(false);
     }
   };
 
@@ -1099,11 +1158,12 @@ function LotsPanel({ onChanged }: { onChanged: () => void }) {
                     </td>
                     <td className="px-4 py-2 text-gray-600">{lot.received_date ? toDateInput(lot.received_date) : "—"}</td>
                     <td className="px-4 py-2 text-gray-600">{lot.expiry_date ? toDateInput(lot.expiry_date) : "—"}</td>
-                    <td className="px-4 py-2 text-gray-600 max-w-[160px] truncate">{lot.supplier ?? "—"}</td>
+                    <td className="px-4 py-2 text-gray-600 max-w-[160px] truncate">{lot.supplier_info?.name ?? lot.supplier ?? "—"}</td>
                     <td className="px-4 py-2 whitespace-nowrap">
                       <button
                         onClick={() => setDialogLot(lot)}
-                        className="inline-flex items-center rounded p-1.5 text-indigo-600 hover:bg-indigo-50"
+                        disabled={lot.status === "quarantine"}
+                        className="inline-flex items-center rounded p-1.5 text-indigo-600 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"
                         title="Edit"
                         aria-label="Edit"
                       >
@@ -1117,6 +1177,13 @@ function LotsPanel({ onChanged }: { onChanged: () => void }) {
                       >
                         <DocumentTextIcon className="h-4 w-4" />
                       </button>
+                      {!["consumed", "shipped"].includes(lot.status) && <button
+                        type="button"
+                        onClick={() => { setQualityLot(lot); setQualityComment(""); setQualityError(null); }}
+                        className="ml-2 text-indigo-600 hover:underline"
+                      >
+                        {lot.status === "quarantine" ? "Release" : "Quarantine"}
+                      </button>}
                     </td>
                   </tr>
                 );
@@ -1130,10 +1197,34 @@ function LotsPanel({ onChanged }: { onChanged: () => void }) {
         <LotFormDialog
           lot={dialogLot}
           materials={materials}
+          suppliers={suppliers}
           onClose={() => setDialogLot(null)}
           onSaved={() => { load(); onChanged(); }}
         />
       )}
+      {qualityLot && <Dialog open onClose={() => { if (!qualitySaving) setQualityLot(null); }} className="relative z-50">
+        <div className="fixed inset-0 bg-black/30" aria-hidden="true" />
+        <div className="fixed inset-0 flex items-center justify-center p-4">
+          <DialogPanel className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+            <DialogTitle className="text-lg font-semibold">
+              {qualityLot.status === "quarantine" ? "Release" : "Quarantine"} {qualityLot.lot_number}
+            </DialogTitle>
+            <form onSubmit={submitQualityAction} className="mt-4 space-y-4">
+              <label className="block text-sm">Comment
+                <textarea className="mt-1 w-full rounded border p-2" value={qualityComment}
+                  onChange={(event) => setQualityComment(event.target.value)} required />
+              </label>
+              {qualityError && <p role="alert" className="text-sm text-red-700">{qualityError}</p>}
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setQualityLot(null)} disabled={qualitySaving}>Cancel</button>
+                <button type="submit" className="btn-primary" disabled={qualitySaving || !qualityComment.trim()}>
+                  {qualitySaving ? "Executing..." : "Execute"}
+                </button>
+              </div>
+            </form>
+          </DialogPanel>
+        </div>
+      </Dialog>}
       <ReceiveDialog open={receiveOpen} onClose={() => setReceiveOpen(false)} onReceived={() => { onChanged(); return load(); }} />
     </div>
   );

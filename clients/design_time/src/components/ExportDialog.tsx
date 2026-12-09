@@ -74,6 +74,12 @@ interface CategoryConfig {
 
 type CheckState = "checked" | "indeterminate" | "unchecked";
 
+interface SaveFilePickerOptions {
+  suggestedName: string;
+  startIn: "downloads";
+  types: { description: string; accept: Record<string, string[]> }[];
+}
+
 // ─── Props ───────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -81,6 +87,14 @@ interface Props {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function hasSaveFilePicker(
+  target: Window,
+): target is Window & {
+  showSaveFilePicker: (options: SaveFilePickerOptions) => Promise<FileSystemFileHandle>;
+} {
+  return "showSaveFilePicker" in target && typeof target.showSaveFilePicker === "function";
+}
 
 function itemKey(category: ExportCategory, id: string): string {
   return `${category}:${id}`;
@@ -440,7 +454,7 @@ export default function ExportDialog({ onClose }: Props) {
     // a large export (many API calls).  Getting the handle before building the
     // zip guarantees the picker always appears, regardless of export size.
     let handle: FileSystemFileHandle | null = null;
-    if ("showSaveFilePicker" in window) {
+    if (hasSaveFilePicker(window)) {
       try {
         handle = await window.showSaveFilePicker({
           suggestedName: ZIP_FILENAME,

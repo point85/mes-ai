@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 # ── Inbound DTOs (ERP → MES) ──────────────────────────────────────────────
@@ -43,6 +43,22 @@ class MaterialDefinitionDTO(BaseModel):
     description: str = ""
     shelf_life_days: int | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class SupplierDTO(BaseModel):
+    """Supplier master record from ERP."""
+
+    external_id: str = Field(..., min_length=1, description="Supplier identifier from ERP")
+    name: str = Field(..., min_length=1)
+    description: str | None = None
+
+    @field_validator("external_id", "name")
+    @classmethod
+    def values_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("supplier identifier and name must not be blank")
+        return value
 
 
 class ProductDefinitionDTO(BaseModel):

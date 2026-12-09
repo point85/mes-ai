@@ -9,6 +9,18 @@ export type UoMClass = "scalar" | "quotient" | "product" | "power";
 export type UoMType = "mass" | "length" | "time" | "temperature" | "electrical" | "force" | "amount_of_substance" | "luminous_intensity" | "count" | "custom";
 
 export const UOM_TYPES: UoMType[] = ["mass", "length", "time", "temperature", "electrical", "force", "amount_of_substance", "luminous_intensity", "count", "custom"];
+export const UOM_TYPE_LABELS: Record<string, string> = {
+  mass: "Mass",
+  length: "Length",
+  time: "Time",
+  temperature: "Temperature",
+  electrical: "Electrical",
+  force: "Force",
+  amount_of_substance: "Amount of Substance",
+  luminous_intensity: "Luminous Intensity",
+  count: "Count",
+  custom: "Custom",
+};
 export const UOM_CLASSES: UoMClass[] = ["scalar", "quotient", "product", "power"];
 
 export interface UoM {

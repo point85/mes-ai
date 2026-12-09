@@ -32,6 +32,7 @@ import mes.core.uom.models  # noqa: F401
 import mes.core.operations.models  # noqa: F401
 import mes.core.wip.models  # noqa: F401
 import mes.core.material.models  # noqa: F401
+import mes.core.quality.sampling_models  # noqa: F401
 import mes.core.data_collection.models  # noqa: F401
 import mes.core.inventory.models  # noqa: F401
 import mes.core.performance.models  # noqa: F401

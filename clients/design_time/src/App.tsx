@@ -19,6 +19,8 @@ import { EquipmentClassListPage, EquipmentClassDetailPage } from "./pages/equipm
 import { ProductListPage, ProductDetailPage, BOMEditorPage } from "./pages/products";
 import { RouteEditorPage } from "./pages/routes";
 import { MaterialListPage, MaterialLotListPage } from "./pages/materials";
+import { SupplierListPage } from "./pages/suppliers";
+import SamplingPlansPage from "./pages/sampling-plans/SamplingPlansPage";
 import { DataDefListPage } from "./pages/data-collection";
 import { DispatchPage } from "./pages/dispatch";
 import { PluginListPage, PluginDetailPage } from "./pages/plugins";
@@ -72,6 +74,8 @@ export default function App() {
             <Route path="/products/:productId/boms" element={<BOMEditorPage />} />
             <Route path="/routes" element={<RouteEditorPage />} />
             <Route path="/materials" element={<MaterialListPage />} />
+            <Route path="/suppliers" element={<SupplierListPage />} />
+            <Route path="/sampling-plans" element={<SamplingPlansPage />} />
             <Route path="/material-lots" element={<MaterialLotListPage />} />
             <Route path="/data-definitions" element={<DataDefListPage />} />
             <Route path="/reasons" element={<ReasonListPage />} />

@@ -35,7 +35,10 @@ class MaterialCreate(BaseModel):
     uom_id: UUID = Field(..., description="UUID of the unit of measure")
     revision: str | None = Field(None, max_length=20, description="Material revision level")
     shelf_life_days: int | None = Field(None, gt=0)
+    sampling_unit_size: float | None = Field(None, gt=0, allow_inf_nan=False)
     tracking: str = Field("lot", description="lot or unit")
+    supplier_ids: list[UUID] = Field(default_factory=list)
+    preferred_supplier_id: UUID | None = None
 
     @field_validator("code")
     @classmethod
@@ -73,6 +76,9 @@ class MaterialRead(BaseModel):
     tracking_method: str = "lot"
     revision: str | None = None
     shelf_life_days: int | None = None
+    sampling_unit_size: float | None = None
+    supplier_ids: list[UUID] = Field(default_factory=list)
+    preferred_supplier_id: UUID | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -90,7 +96,10 @@ class MaterialUpdate(BaseModel):
     uom_id: UUID | None = None
     revision: str | None = Field(None, max_length=20)
     shelf_life_days: int | None = Field(None, gt=0)
+    sampling_unit_size: float | None = Field(None, gt=0, allow_inf_nan=False)
     tracking: str | None = Field(None, description="lot or unit")
+    supplier_ids: list[UUID] = Field(default_factory=list)
+    preferred_supplier_id: UUID | None = None
 
     @field_validator("tracking")
     @classmethod
@@ -115,6 +124,58 @@ class MaterialUpdate(BaseModel):
 
 
 # ═══════════════════════════════════════════════════════════════════
+# Supplier
+# ═══════════════════════════════════════════════════════════════════
+
+
+class SupplierCreate(BaseModel):
+    """Schema for creating a supplier."""
+
+    name: str = Field(..., min_length=1, max_length=255)
+    description: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def name_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("name must not be blank")
+        return value
+
+
+class SupplierRead(BaseModel):
+    """Schema for returning a supplier."""
+
+    id: UUID
+    name: str
+    description: str | None = None
+    source_system: str
+    external_id: str
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class SupplierUpdate(BaseModel):
+    """Schema for updating a supplier."""
+
+    name: str | None = Field(None, min_length=1, max_length=255)
+    description: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def name_not_blank(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("name cannot be null")
+        value = value.strip()
+        if not value:
+            raise ValueError("name must not be blank")
+        return value
+
+
+# ═══════════════════════════════════════════════════════════════════
 # MaterialLot
 # ═══════════════════════════════════════════════════════════════════
 
@@ -130,6 +191,7 @@ class MaterialLotCreate(BaseModel):
     received_date: date | None = None
     expiry_date: date | None = None
     supplier: str | None = Field(None, max_length=255)
+    supplier_id: UUID | None = None
 
 
 class MaterialLotRead(BaseModel):
@@ -145,6 +207,8 @@ class MaterialLotRead(BaseModel):
     received_date: date | None = None
     expiry_date: date | None = None
     supplier: str | None = None
+    supplier_id: UUID | None = None
+    supplier_info: SupplierRead | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -160,6 +224,7 @@ class MaterialLotUpdate(BaseModel):
     received_date: date | None = None
     expiry_date: date | None = None
     supplier: str | None = Field(None, max_length=255)
+    supplier_id: UUID | None = None
     status: str | None = None
 
     @field_validator("status")
@@ -168,6 +233,19 @@ class MaterialLotUpdate(BaseModel):
         if v is not None and v not in MATERIAL_LOT_STATUSES:
             raise ValueError(f"status must be one of {MATERIAL_LOT_STATUSES}")
         return v
+
+
+class MaterialLotQualityAction(BaseModel):
+    """Comment supplied by the operator for a quality status change."""
+
+    comment: str = Field(min_length=1)
+
+    @field_validator("comment")
+    @classmethod
+    def comment_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("A comment is required")
+        return value
 
 
 # ═══════════════════════════════════════════════════════════════════
