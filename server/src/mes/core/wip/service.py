@@ -16,6 +16,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.exceptions import NotFoundException
 from mes.framework.api.pagination import PaginationParams, paginate_query
@@ -241,7 +242,7 @@ class UnitService:
         order_id: UUID | None = None,
         equipment_id: UUID | None = None,
     ) -> tuple[Sequence[Unit], str | None, bool]:
-        stmt = select(Unit).where(Unit.is_active.is_(True)).options(selectinload(Unit.order))
+        stmt = select(Unit).where(Unit.is_active == sql_true()).options(selectinload(Unit.order))
         if status is not None:
             stmt = stmt.where(Unit.status == status)
         if order_id is not None:
@@ -254,7 +255,7 @@ class UnitService:
     async def get_unit(session: AsyncSession, unit_id: UUID) -> Unit:
         stmt = (
             select(Unit)
-            .where(Unit.id == unit_id, Unit.is_active.is_(True))
+            .where(Unit.id == unit_id, Unit.is_active == sql_true())
             .options(selectinload(Unit.order), selectinload(Unit.product))
         )
         result = await session.execute(stmt)
@@ -272,7 +273,7 @@ class UnitService:
             select(Unit)
             .where(
                 Unit.serial_number == serial_number,
-                Unit.is_active.is_(True),
+                Unit.is_active == sql_true(),
             )
             .options(selectinload(Unit.order), selectinload(Unit.product))
         )
@@ -696,7 +697,7 @@ class LotService:
         order_id: UUID | None = None,
         equipment_id: UUID | None = None,
     ) -> tuple[Sequence[Lot], str | None, bool]:
-        stmt = select(Lot).where(Lot.is_active.is_(True)).options(selectinload(Lot.product), selectinload(Lot.order))
+        stmt = select(Lot).where(Lot.is_active == sql_true()).options(selectinload(Lot.product), selectinload(Lot.order))
         if status is not None:
             stmt = stmt.where(Lot.status == status)
         if order_id is not None:
@@ -707,7 +708,7 @@ class LotService:
 
     @staticmethod
     async def get_lot(session: AsyncSession, lot_id: UUID) -> Lot:
-        stmt = select(Lot).where(Lot.id == lot_id, Lot.is_active.is_(True)).options(selectinload(Lot.product), selectinload(Lot.order))
+        stmt = select(Lot).where(Lot.id == lot_id, Lot.is_active == sql_true()).options(selectinload(Lot.product), selectinload(Lot.order))
         result = await session.execute(stmt)
         lot = result.scalar_one_or_none()
         if lot is None:
@@ -721,7 +722,7 @@ class LotService:
         """Look up a lot by lot number. Used for barcode scanning."""
         stmt = select(Lot).where(
             Lot.lot_number == lot_number,
-            Lot.is_active.is_(True),
+            Lot.is_active == sql_true(),
         ).options(selectinload(Lot.product), selectinload(Lot.order))
         result = await session.execute(stmt)
         lot = result.scalar_one_or_none()

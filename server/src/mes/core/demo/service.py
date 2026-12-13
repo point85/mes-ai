@@ -25,6 +25,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import true as sql_true
 
 from mes.core.material.models import MaterialDefinition, MaterialLot, Supplier
 from mes.core.material.service import (
@@ -113,7 +114,7 @@ async def _require_erp_seed(
     result = await session.execute(
         select(OperationsDefinition.id).where(
             OperationsDefinition.name == route_name,
-            OperationsDefinition.is_active.is_(True),
+            OperationsDefinition.is_active == sql_true(),
         )
     )
     if result.scalar_one_or_none() is None:
@@ -325,7 +326,7 @@ async def seed_erp_data(session: AsyncSession) -> dict[str, Any]:
     else:
         # Patch existing BOM items that are missing process_segment_id
         result = await session.execute(
-            select(BOMItem).where(BOMItem.bom_id == bom.id, BOMItem.is_active.is_(True))
+            select(BOMItem).where(BOMItem.bom_id == bom.id, BOMItem.is_active == sql_true())
         )
         existing_items = {bi.material_code: bi for bi in result.scalars().all()}
         for item in D.BOM_ITEMS:
@@ -783,7 +784,7 @@ async def seed_electronics_erp_data(session: AsyncSession) -> dict[str, Any]:
     else:
         # Patch existing BOM items that are missing process_segment_id
         result = await session.execute(
-            select(BOMItem).where(BOMItem.bom_id == bom.id, BOMItem.is_active.is_(True))
+            select(BOMItem).where(BOMItem.bom_id == bom.id, BOMItem.is_active == sql_true())
         )
         existing_items = {bi.material_code: bi for bi in result.scalars().all()}
         for item in E.BOM_ITEMS:
@@ -1070,7 +1071,7 @@ async def _purge_step_params_for_no_param_segments(
     route_result = await session.execute(
         select(OperationsDefinition.id).where(
             OperationsDefinition.name == route_name,
-            OperationsDefinition.is_active.is_(True),
+            OperationsDefinition.is_active == sql_true(),
         )
     )
     route_id = route_result.scalar_one_or_none()
@@ -1082,7 +1083,7 @@ async def _purge_step_params_for_no_param_segments(
         select(ProcessSegment.id).where(
             ProcessSegment.route_id == route_id,
             ProcessSegment.sequence.in_(seqs_with_no_params),
-            ProcessSegment.is_active.is_(True),
+            ProcessSegment.is_active == sql_true(),
         )
     )
     seg_ids = [row[0] for row in seg_result.all()]
@@ -1093,7 +1094,7 @@ async def _purge_step_params_for_no_param_segments(
     param_result = await session.execute(
         select(SegmentParameter).where(
             SegmentParameter.step_id.in_(seg_ids),
-            SegmentParameter.is_active.is_(True),
+            SegmentParameter.is_active == sql_true(),
         )
     )
     params = param_result.scalars().all()
@@ -1220,7 +1221,7 @@ async def seed_pharma_erp_data(session: AsyncSession) -> dict[str, Any]:
             summary["bom_items"] += 1
     else:
         result = await session.execute(
-            select(BOMItem).where(BOMItem.bom_id == bom.id, BOMItem.is_active.is_(True))
+            select(BOMItem).where(BOMItem.bom_id == bom.id, BOMItem.is_active == sql_true())
         )
         existing_items = {bi.material_code: bi for bi in result.scalars().all()}
         for item in P.BOM_ITEMS:
@@ -1576,9 +1577,9 @@ async def _get_or_create_route(
         )
         .where(
             OperationsDefinitionProductAssignment.product_id == product_id,
-            OperationsDefinitionProductAssignment.is_active.is_(True),
+            OperationsDefinitionProductAssignment.is_active == sql_true(),
             OperationsDefinition.name == name,
-            OperationsDefinition.is_active.is_(True),
+            OperationsDefinition.is_active == sql_true(),
         )
     )
     existing = result.scalar_one_or_none()
@@ -1596,7 +1597,7 @@ async def _get_or_create_bom(
         select(BillOfMaterial).where(
             BillOfMaterial.product_id == product_id,
             BillOfMaterial.version == version,
-            BillOfMaterial.is_active.is_(True),
+            BillOfMaterial.is_active == sql_true(),
         )
     )
     existing = result.scalar_one_or_none()
@@ -1614,7 +1615,7 @@ async def _get_or_create_step(
         select(ProcessSegment).where(
             ProcessSegment.route_id == route_id,
             ProcessSegment.sequence == sequence,
-            ProcessSegment.is_active.is_(True),
+            ProcessSegment.is_active == sql_true(),
         )
     )
     existing = result.scalar_one_or_none()
@@ -1702,7 +1703,7 @@ async def _seed_demo_reason_hierarchy(session: AsyncSession) -> int:
 async def _get_or_create_site(session: AsyncSession, **kwargs: Any) -> Any:
     """Return existing site by code, or create."""
     result = await session.execute(
-        select(Site).where(Site.code == kwargs["code"], Site.is_active.is_(True))
+        select(Site).where(Site.code == kwargs["code"], Site.is_active == sql_true())
     )
     existing = result.scalar_one_or_none()
     if existing:
@@ -1713,7 +1714,7 @@ async def _get_or_create_site(session: AsyncSession, **kwargs: Any) -> Any:
 async def _get_or_create_area(session: AsyncSession, site_id: UUID, **kwargs: Any) -> Any:
     """Return existing area by code, or create."""
     result = await session.execute(
-        select(Area).where(Area.code == kwargs["code"], Area.is_active.is_(True))
+        select(Area).where(Area.code == kwargs["code"], Area.is_active == sql_true())
     )
     existing = result.scalar_one_or_none()
     if existing:
@@ -1725,7 +1726,7 @@ async def _get_or_create_line(session: AsyncSession, area_id: UUID, **kwargs: An
     """Return existing production line by code, or create."""
     result = await session.execute(
         select(ProductionLine).where(
-            ProductionLine.code == kwargs["code"], ProductionLine.is_active.is_(True),
+            ProductionLine.code == kwargs["code"], ProductionLine.is_active == sql_true(),
         )
     )
     existing = result.scalar_one_or_none()
@@ -1737,7 +1738,7 @@ async def _get_or_create_line(session: AsyncSession, area_id: UUID, **kwargs: An
 async def _get_or_create_work_cell(session: AsyncSession, line_id: UUID, **kwargs: Any) -> Any:
     """Return existing work cell by code (re-parenting if needed), or create."""
     result = await session.execute(
-        select(WorkCell).where(WorkCell.code == kwargs["code"], WorkCell.is_active.is_(True))
+        select(WorkCell).where(WorkCell.code == kwargs["code"], WorkCell.is_active == sql_true())
     )
     existing = result.scalar_one_or_none()
     if existing:
@@ -1754,7 +1755,7 @@ async def _get_or_create_work_cell(session: AsyncSession, line_id: UUID, **kwarg
 async def _get_or_create_equipment(session: AsyncSession, wc_id: UUID, **kwargs: Any) -> Any:
     """Return existing equipment by code (re-parenting if needed), or create."""
     result = await session.execute(
-        select(Equipment).where(Equipment.code == kwargs["code"], Equipment.is_active.is_(True))
+        select(Equipment).where(Equipment.code == kwargs["code"], Equipment.is_active == sql_true())
     )
     existing = result.scalar_one_or_none()
     if existing:
@@ -1773,7 +1774,7 @@ async def _get_or_create_equipment_material(
         select(EquipmentMaterial.id).where(
             EquipmentMaterial.equipment_id == equip_id,
             EquipmentMaterial.material_id == kwargs["material_id"],
-            EquipmentMaterial.is_active.is_(True),
+            EquipmentMaterial.is_active == sql_true(),
         )
     )
     if result.scalar_one_or_none() is not None:
@@ -1788,7 +1789,7 @@ async def _material_id_map(session: AsyncSession) -> dict[str, UUID]:
     """Return {code: id} for all active materials."""
     result = await session.execute(
         select(MaterialDefinition.code, MaterialDefinition.id).where(
-            MaterialDefinition.is_active.is_(True)
+            MaterialDefinition.is_active == sql_true()
         )
     )
     return {row[0]: row[1] for row in result.all()}
@@ -1923,7 +1924,7 @@ async def _material_lot_list(
             MaterialLot.quantity_on_hand,
         )
         .join(MaterialDefinition, MaterialLot.material_id == MaterialDefinition.id)
-        .where(MaterialLot.is_active.is_(True)),
+        .where(MaterialLot.is_active == sql_true()),
     )
     return [
         {"lot_id": row[0], "material_code": row[1], "quantity_on_hand": row[2]}
@@ -1992,7 +1993,7 @@ async def _get_or_create_equipment_class(
     result = await session.execute(
         select(EquipmentClass).where(
             EquipmentClass.code == kwargs["code"],
-            EquipmentClass.is_active.is_(True),
+            EquipmentClass.is_active == sql_true(),
         )
     )
     existing = result.scalar_one_or_none()
@@ -2009,7 +2010,7 @@ async def _get_or_create_class_property(
         select(EquipmentClassProperty).where(
             EquipmentClassProperty.equipment_class_id == class_id,
             EquipmentClassProperty.name == kwargs["name"],
-            EquipmentClassProperty.is_active.is_(True),
+            EquipmentClassProperty.is_active == sql_true(),
         )
     )
     existing = result.scalar_one_or_none()
@@ -2254,7 +2255,7 @@ async def _get_or_create_route_material_assignment(
         select(OperationsDefinitionMaterialAssignment).where(
             OperationsDefinitionMaterialAssignment.route_id == route_id,
             OperationsDefinitionMaterialAssignment.material_id == material_id,
-            OperationsDefinitionMaterialAssignment.is_active.is_(True),
+            OperationsDefinitionMaterialAssignment.is_active == sql_true(),
         )
     )
     if result.scalar_one_or_none() is not None:

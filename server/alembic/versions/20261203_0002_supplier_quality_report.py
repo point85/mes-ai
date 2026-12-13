@@ -26,13 +26,16 @@ def upgrade() -> None:
         UPDATE sampling_inspections SET supplier_id =
             (SELECT supplier_id FROM material_lots WHERE material_lots.id = sampling_inspections.lot_id)
     """))
-    op.execute(sa.text("""
-        UPDATE sampling_inspections SET lot_received = EXISTS (
+    dialect = op.get_context().dialect
+    true_literal = str(sa.true().compile(dialect=dialect))
+    false_literal = str(sa.false().compile(dialect=dialect))
+    op.execute(sa.text(f"""
+        UPDATE sampling_inspections SET lot_received = CASE WHEN EXISTS (
             SELECT 1 FROM inventory_transactions
             WHERE inventory_transactions.material_lot_id = sampling_inspections.lot_id
               AND inventory_transactions.transaction_type = 'receive'
               AND inventory_transactions.receipt_supplier_id = sampling_inspections.supplier_id
-        )
+        ) THEN {true_literal} ELSE {false_literal} END
     """))
 
 

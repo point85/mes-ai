@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, with_loader_criteria
+from sqlalchemy import true as sql_true
 
 from .exceptions import (
     DuplicateWorkScheduleNameException,
@@ -45,13 +46,13 @@ def _schedule_options():
     """Eager-load all child collections for a WorkSchedule, filtering soft-deleted children."""
     return [
         # Exclude soft-deleted children from every relationship loaded below
-        with_loader_criteria(WorkShift, WorkShift.is_active.is_(True), include_aliases=True),
-        with_loader_criteria(ShiftBreak, ShiftBreak.is_active.is_(True), include_aliases=True),
-        with_loader_criteria(WorkRotation, WorkRotation.is_active.is_(True), include_aliases=True),
-        with_loader_criteria(RotationSegment, RotationSegment.is_active.is_(True), include_aliases=True),
-        with_loader_criteria(WorkTeam, WorkTeam.is_active.is_(True), include_aliases=True),
-        with_loader_criteria(TeamMember, TeamMember.is_active.is_(True), include_aliases=True),
-        with_loader_criteria(NonWorkingPeriod, NonWorkingPeriod.is_active.is_(True), include_aliases=True),
+        with_loader_criteria(WorkShift, WorkShift.is_active == sql_true(), include_aliases=True),
+        with_loader_criteria(ShiftBreak, ShiftBreak.is_active == sql_true(), include_aliases=True),
+        with_loader_criteria(WorkRotation, WorkRotation.is_active == sql_true(), include_aliases=True),
+        with_loader_criteria(RotationSegment, RotationSegment.is_active == sql_true(), include_aliases=True),
+        with_loader_criteria(WorkTeam, WorkTeam.is_active == sql_true(), include_aliases=True),
+        with_loader_criteria(TeamMember, TeamMember.is_active == sql_true(), include_aliases=True),
+        with_loader_criteria(NonWorkingPeriod, NonWorkingPeriod.is_active == sql_true(), include_aliases=True),
         # Relationship load paths
         selectinload(WorkSchedule.shifts).selectinload(WorkShift.breaks),
         selectinload(WorkSchedule.rotations).selectinload(WorkRotation.segments).selectinload(RotationSegment.shift),
@@ -498,7 +499,7 @@ class WorkScheduleService:
     async def list_schedules(session: AsyncSession) -> Sequence[WorkSchedule]:
         stmt = (
             select(WorkSchedule)
-            .where(WorkSchedule.is_active.is_(True))
+            .where(WorkSchedule.is_active == sql_true())
             .order_by(WorkSchedule.name)
             .options(
                 selectinload(WorkSchedule.shifts),
@@ -512,7 +513,7 @@ class WorkScheduleService:
     async def get_schedule(session: AsyncSession, schedule_id: UUID) -> WorkSchedule:
         stmt = (
             select(WorkSchedule)
-            .where(WorkSchedule.id == schedule_id, WorkSchedule.is_active.is_(True))
+            .where(WorkSchedule.id == schedule_id, WorkSchedule.is_active == sql_true())
             .options(*_schedule_options())
         )
         result = await session.execute(stmt)
@@ -524,7 +525,7 @@ class WorkScheduleService:
     @staticmethod
     async def create_schedule(session: AsyncSession, name: str, description: str | None) -> WorkSchedule:
         existing = await session.execute(
-            select(WorkSchedule).where(WorkSchedule.name == name, WorkSchedule.is_active.is_(True))
+            select(WorkSchedule).where(WorkSchedule.name == name, WorkSchedule.is_active == sql_true())
         )
         if existing.scalar_one_or_none() is not None:
             raise DuplicateWorkScheduleNameException(name)
@@ -556,7 +557,7 @@ class WorkScheduleService:
     async def get_shift(session: AsyncSession, shift_id: UUID) -> WorkShift:
         stmt = (
             select(WorkShift)
-            .where(WorkShift.id == shift_id, WorkShift.is_active.is_(True))
+            .where(WorkShift.id == shift_id, WorkShift.is_active == sql_true())
             .options(selectinload(WorkShift.breaks))
         )
         result = await session.execute(stmt)
@@ -569,7 +570,7 @@ class WorkScheduleService:
     async def list_shifts(session: AsyncSession, schedule_id: UUID) -> Sequence[WorkShift]:
         stmt = (
             select(WorkShift)
-            .where(WorkShift.work_schedule_id == schedule_id, WorkShift.is_active.is_(True))
+            .where(WorkShift.work_schedule_id == schedule_id, WorkShift.is_active == sql_true())
             .options(selectinload(WorkShift.breaks))
             .order_by(WorkShift.name)
         )
@@ -640,7 +641,7 @@ class WorkScheduleService:
     async def get_rotation(session: AsyncSession, rotation_id: UUID) -> WorkRotation:
         stmt = (
             select(WorkRotation)
-            .where(WorkRotation.id == rotation_id, WorkRotation.is_active.is_(True))
+            .where(WorkRotation.id == rotation_id, WorkRotation.is_active == sql_true())
             .options(
                 selectinload(WorkRotation.segments).selectinload(RotationSegment.shift),
             )
@@ -655,7 +656,7 @@ class WorkScheduleService:
     async def list_rotations(session: AsyncSession, schedule_id: UUID) -> Sequence[WorkRotation]:
         stmt = (
             select(WorkRotation)
-            .where(WorkRotation.work_schedule_id == schedule_id, WorkRotation.is_active.is_(True))
+            .where(WorkRotation.work_schedule_id == schedule_id, WorkRotation.is_active == sql_true())
             .options(selectinload(WorkRotation.segments).selectinload(RotationSegment.shift))
             .order_by(WorkRotation.name)
         )
@@ -718,7 +719,7 @@ class WorkScheduleService:
     async def get_team(session: AsyncSession, team_id: UUID) -> WorkTeam:
         stmt = (
             select(WorkTeam)
-            .where(WorkTeam.id == team_id, WorkTeam.is_active.is_(True))
+            .where(WorkTeam.id == team_id, WorkTeam.is_active == sql_true())
             .options(
                 selectinload(WorkTeam.members),
                 selectinload(WorkTeam.member_exceptions),
@@ -735,7 +736,7 @@ class WorkScheduleService:
     async def list_teams(session: AsyncSession, schedule_id: UUID) -> Sequence[WorkTeam]:
         stmt = (
             select(WorkTeam)
-            .where(WorkTeam.work_schedule_id == schedule_id, WorkTeam.is_active.is_(True))
+            .where(WorkTeam.work_schedule_id == schedule_id, WorkTeam.is_active == sql_true())
             .options(
                 selectinload(WorkTeam.members),
                 selectinload(WorkTeam.rotation),
@@ -782,7 +783,7 @@ class WorkScheduleService:
     @staticmethod
     async def get_team_member(session: AsyncSession, member_id: UUID) -> TeamMember:
         stmt = select(TeamMember).where(
-            TeamMember.id == member_id, TeamMember.is_active.is_(True)
+            TeamMember.id == member_id, TeamMember.is_active == sql_true()
         )
         result = await session.execute(stmt)
         member = result.scalar_one_or_none()
@@ -845,7 +846,7 @@ class WorkScheduleService:
     @staticmethod
     async def get_non_working_period(session: AsyncSession, period_id: UUID) -> NonWorkingPeriod:
         stmt = select(NonWorkingPeriod).where(
-            NonWorkingPeriod.id == period_id, NonWorkingPeriod.is_active.is_(True)
+            NonWorkingPeriod.id == period_id, NonWorkingPeriod.is_active == sql_true()
         )
         result = await session.execute(stmt)
         period = result.scalar_one_or_none()
@@ -861,7 +862,7 @@ class WorkScheduleService:
             select(NonWorkingPeriod)
             .where(
                 NonWorkingPeriod.work_schedule_id == schedule_id,
-                NonWorkingPeriod.is_active.is_(True),
+                NonWorkingPeriod.is_active == sql_true(),
             )
             .order_by(NonWorkingPeriod.start_datetime)
         )

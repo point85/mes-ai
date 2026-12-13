@@ -43,6 +43,10 @@ import {
   fetchWorkSchedules,
   fetchDataDefinitions,
   fetchReasons,
+  fetchSupplierMaterialDirectory,
+  fetchSamplingPlans,
+  listUsers,
+  listRoles,
 } from "../api";
 import { buildExportZip, type ExportSelection } from "../utils/exportUtils";
 
@@ -56,6 +60,10 @@ type ExportCategory =
   | "routes"
   | "dispositions"
   | "materials"
+  | "suppliers"
+  | "sampling_plans"
+  | "users"
+  | "roles"
   | "uom"
   | "work_schedules"
   | "data_definitions"
@@ -150,6 +158,7 @@ export default function ExportDialog({ onClose }: Props) {
   const [categories, setCategories] = useState<CategoryConfig[]>([]);
   const [loadingTree, setLoadingTree] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState<string[]>([]);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<ExportCategory>>(new Set());
@@ -189,8 +198,17 @@ export default function ExportDialog({ onClose }: Props) {
             fetchDataDefinitions(),
             fetchReasons(),
           ]);
+        const [supplierDirectory, plans] = await Promise.all([
+          fetchSupplierMaterialDirectory(),
+          fetchSamplingPlans(),
+        ]);
+        const [usersResult, rolesResult] = await Promise.allSettled([listUsers(), listRoles()]);
 
         if (cancelled) return;
+        const unavailableCategories: string[] = [];
+        if (usersResult.status === "rejected") unavailableCategories.push("Users");
+        if (rolesResult.status === "rejected") unavailableCategories.push("Roles");
+        setUnavailable(unavailableCategories);
 
         // For reason codes — only show top-level (no parent)
         const topReasons = reasons.filter((r) => r.parent_id === null);
@@ -238,6 +256,28 @@ export default function ExportDialog({ onClose }: Props) {
             items: matsResp.data.map((m) => ({ id: m.id, label: m.code })),
           },
           {
+            key: "suppliers",
+            label: "Suppliers",
+            items: supplierDirectory.suppliers.map((s) => ({
+              id: s.id, label: `${s.name} (${s.source_system})`,
+            })),
+          },
+          {
+            key: "sampling_plans",
+            label: "Sampling Plans",
+            items: plans.map((p) => ({ id: p.id, label: p.name })),
+          },
+          ...(usersResult.status === "fulfilled" ? [{
+            key: "users" as const,
+            label: "Users",
+            items: usersResult.value.map((u) => ({ id: u.id, label: u.username })),
+          }] : []),
+          ...(rolesResult.status === "fulfilled" ? [{
+            key: "roles" as const,
+            label: "Roles",
+            items: rolesResult.value.map((r) => ({ id: r.id, label: r.name })),
+          }] : []),
+          {
             key: "uom",
             label: "Units of Measure",
             items: uomsResp.data.map((u) => ({ id: u.id, label: u.symbol })),
@@ -263,7 +303,7 @@ export default function ExportDialog({ onClose }: Props) {
         ];
 
         setCategories(cats);
-      } catch (err) {
+      } catch {
         if (!cancelled) {
           setLoadError("Failed to load entity lists. Check server connection.");
         }
@@ -346,6 +386,10 @@ export default function ExportDialog({ onClose }: Props) {
       routes: [],
       dispositions: [],
       materials: [],
+      suppliers: [],
+      sampling_plans: [],
+      users: [],
+      roles: [],
       uom: [],
       work_schedules: [],
       data_definitions: [],
@@ -564,6 +608,11 @@ export default function ExportDialog({ onClose }: Props) {
               </p>
             ) : (
               <div className="space-y-0.5 text-sm select-none">
+                {unavailable.length > 0 && (
+                  <p role="alert" className="mb-2 text-sm text-red-600">
+                    Could not load {unavailable.join(" and ")} for export. Check permissions and server connection.
+                  </p>
+                )}
                 {/* Root "All" node */}
                 <div className="flex items-center gap-2 py-1 px-1 rounded hover:bg-gray-50">
                   <Checkbox

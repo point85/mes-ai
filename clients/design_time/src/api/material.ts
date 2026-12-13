@@ -28,6 +28,22 @@ export async function fetchMaterials(
   return data;
 }
 
+export async function fetchAllMaterials(): Promise<Material[]> {
+  const all: Material[] = [];
+  let cursor: string | undefined;
+  do {
+    const response = await api.get<{
+      data: Material[];
+      meta: { pagination: { cursor: string | null; has_more: boolean } };
+    }>("/materials", { params: { limit: 200, ...(cursor ? { cursor } : {}) } });
+    all.push(...response.data.data);
+    const pagination = response.data.meta.pagination;
+    cursor = pagination?.has_more ? pagination.cursor ?? undefined : undefined;
+    if (pagination?.has_more && !cursor) throw new Error("Missing material pagination cursor");
+  } while (cursor);
+  return all;
+}
+
 export async function fetchMaterial(id: string): Promise<Material> {
   const { data } = await api.get<ApiResponse<Material>>(`/materials/${id}`);
   return data.data;
@@ -92,6 +108,14 @@ export async function fetchSuppliers(): Promise<ApiListResponse<Supplier>> {
 
 export async function createSupplier(body: SupplierCreate): Promise<Supplier> {
   const { data } = await api.post<ApiResponse<Supplier>>("/suppliers", body);
+  return data.data;
+}
+
+export async function importSupplier(body: SupplierCreate & {
+  source_system: string;
+  external_id: string;
+}): Promise<Supplier> {
+  const { data } = await api.post<ApiResponse<Supplier>>("/suppliers/import", body);
   return data.data;
 }
 

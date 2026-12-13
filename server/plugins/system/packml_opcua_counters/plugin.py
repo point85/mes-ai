@@ -27,6 +27,7 @@ import logging
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import true as sql_true
 from mes.framework.plugin.base import MESPlugin
 
 logger = logging.getLogger("mes.plugins.packml_opcua_counters")
@@ -299,7 +300,7 @@ class PackMLOpcuaCountersPlugin(MESPlugin):
                 await session.execute(
                     select(Equipment).where(
                         Equipment.code.in_(codes),
-                        Equipment.is_active.is_(True),
+                        Equipment.is_active == sql_true(),
                     )
                 )
             ).scalars().all()

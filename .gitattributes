@@ -4,6 +4,11 @@
 
 # Shell scripts must always use LF — CRLF breaks the shebang line on Linux.
 *.sh text eol=lf
+/server/installer/linux/preinst text eol=lf
+/server/installer/linux/postinst text eol=lf
+/server/installer/linux/prerm text eol=lf
+/server/installer/linux/postrm text eol=lf
+*.service text eol=lf
 
 # PowerShell scripts: CRLF on all platforms is fine.
 *.ps1 text eol=crlf

@@ -16,6 +16,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.exceptions import NotFoundException
 from mes.framework.api.pagination import PaginationParams, paginate_query
@@ -54,7 +55,7 @@ class ReasonService:
         """Return all active reasons (flat list; client builds the tree)."""
         stmt = (
             select(Reason)
-            .where(Reason.is_active.is_(True))
+            .where(Reason.is_active == sql_true())
             .order_by(Reason.code)
         )
         result = await session.execute(stmt)
@@ -67,7 +68,7 @@ class ReasonService:
         """Get a single reason by ID."""
         stmt = select(Reason).where(
             Reason.id == reason_id,
-            Reason.is_active.is_(True),
+            Reason.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         reason = result.scalar_one_or_none()
@@ -82,7 +83,7 @@ class ReasonService:
         """Update an existing reason."""
         stmt = select(Reason).where(
             Reason.id == reason_id,
-            Reason.is_active.is_(True),
+            Reason.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         reason = result.scalar_one_or_none()
@@ -101,7 +102,7 @@ class ReasonService:
         """Soft-delete a reason."""
         stmt = select(Reason).where(
             Reason.id == reason_id,
-            Reason.is_active.is_(True),
+            Reason.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         reason = result.scalar_one_or_none()

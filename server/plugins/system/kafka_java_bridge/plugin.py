@@ -134,7 +134,12 @@ def _load_stubs() -> None:
     if _pb2 is not None:
         return
     _proto_dir = Path(__file__).parent / "proto"
-    if not (_proto_dir / "kafka_bridge_pb2.py").exists():
+    stub_paths = {}
+    for name in ("kafka_bridge_pb2", "kafka_bridge_pb2_grpc"):
+        source = _proto_dir / f"{name}.py"
+        compiled = source.with_suffix(".pyc")
+        stub_paths[name] = source if source.is_file() else compiled
+    if not all(path.is_file() for path in stub_paths.values()):
         raise RuntimeError(
             "Generated gRPC stubs not found.  Run:\n"
             f"  python {_proto_dir / 'generate_stubs.py'}"
@@ -155,14 +160,11 @@ def _load_stubs() -> None:
         pkg.__package__ = pkg_name
         sys.modules[pkg_name] = pkg
 
-    for short_name, file_name in [
-        ("kafka_bridge_pb2",      "kafka_bridge_pb2.py"),
-        ("kafka_bridge_pb2_grpc", "kafka_bridge_pb2_grpc.py"),
-    ]:
+    for short_name, stub_path in stub_paths.items():
         full_name = f"{pkg_name}.{short_name}"
         if full_name not in sys.modules:
             spec = importlib.util.spec_from_file_location(
-                full_name, str(_proto_dir / file_name),
+                full_name, str(stub_path),
             )
             mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
             mod.__package__ = pkg_name

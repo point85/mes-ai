@@ -6,8 +6,7 @@ application (``mes.*``) loggers and the uvicorn/access loggers so that all
 server output is captured to disk in addition to the terminal.
 
 Controlled via ``MES_LOG_*`` environment variables (see mes.config.Settings):
-- MES_LOG_DIR         (default: "logs")
-- MES_LOG_FILE        (default: "mes_server.log")
+- MES_LOG_FILE        (default: "mes_server.log" under "logs"; absolute paths supported)
 - MES_LOG_LEVEL       (default: "WARNING")
 - MES_LOG_MAX_BYTES   (default: 10 MB)
 - MES_LOG_BACKUP_COUNT(default: 5)
@@ -33,9 +32,8 @@ def configure_logging() -> Path:
     """
     global _configured
 
-    log_dir = Path("logs")
-    log_dir.mkdir(parents=True, exist_ok=True)
-    log_path = log_dir / settings.LOG_FILE
+    log_path = Path("logs") / settings.LOG_FILE
+    log_path.parent.mkdir(parents=True, exist_ok=True)
 
     if _configured:
         return log_path

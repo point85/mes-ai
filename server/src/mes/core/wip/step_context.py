@@ -18,6 +18,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy import true as sql_true
 
 from mes.core.data_collection.models import DataDefinition
 from mes.core.data_collection.schemas import DataDefinitionRead
@@ -85,7 +86,7 @@ async def build_step_context(
         param_result = await session.execute(
             select(SegmentParameter).where(
                 SegmentParameter.step_id == current_step_id,
-                SegmentParameter.is_active.is_(True),
+                SegmentParameter.is_active == sql_true(),
             )
         )
         step_params = [
@@ -97,7 +98,7 @@ async def build_step_context(
         dd_result = await session.execute(
             select(DataDefinition).where(
                 DataDefinition.step_id == current_step_id,
-                DataDefinition.is_active.is_(True),
+                DataDefinition.is_active == sql_true(),
             )
         )
         data_defs = [

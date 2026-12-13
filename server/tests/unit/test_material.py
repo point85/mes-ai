@@ -671,6 +671,44 @@ class TestMaterialServiceImports:
 
 class TestSupplierPersistence:
     @pytest.mark.asyncio
+    async def test_import_preserves_erp_supplier_identity_and_rejects_duplicates(self):
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+        from mes.core.material.schemas import SupplierImport
+        from mes.core.material.service import SupplierService
+        from mes.core.uom.models import UnitOfMeasure
+        from mes.framework.api.exceptions import ConflictException
+        from mes.framework.db.base import Base
+
+        engine = create_async_engine("sqlite+aiosqlite://")
+        try:
+            async with engine.begin() as connection:
+                tables = [UnitOfMeasure.__table__, MaterialDefinition.__table__, Supplier.__table__, material_suppliers]
+                await connection.run_sync(lambda sync: Base.metadata.create_all(sync, tables=tables))
+            async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+                data = SupplierImport(
+                    name="Acme", source_system="oracle", external_id="ERP-7", description="Vendor",
+                )
+                supplier = await SupplierService.import_supplier(session, **data.model_dump())
+                assert (supplier.source_system, supplier.external_id, supplier.description) == (
+                    "oracle", "ERP-7", "Vendor",
+                )
+                with pytest.raises(ConflictException):
+                    await SupplierService.import_supplier(session, **data.model_dump())
+                local = await SupplierService.import_supplier(
+                    session, name="Local", source_system="local", external_id="old-id", description=None,
+                )
+                assert local.source_system == "local"
+                assert local.external_id != "old-id"
+        finally:
+            await engine.dispose()
+
+    def test_import_rejects_blank_supplier_identity(self):
+        from mes.core.material.schemas import SupplierImport
+
+        with pytest.raises(ValidationError):
+            SupplierImport(name="Acme", source_system=" ", external_id="123")
+
+    @pytest.mark.asyncio
     async def test_supplier_material_directory_includes_all_associations(self):
         from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
         from mes.core.material.routes import supplier_material_directory

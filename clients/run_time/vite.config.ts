@@ -9,6 +9,7 @@ const mesConfig = require('../mes.config.json')
 const MES_SERVER = process.env.MES_SERVER_URL ?? 'http://localhost:8082'
 
 export default defineConfig({
+  resolve: { dedupe: ['react', 'react-dom'] },
   define: {
     __MES_VERSION__: JSON.stringify(mesConfig.mesVersion),
     __MES_RELEASE_DATE__: JSON.stringify(mesConfig.releaseDate),

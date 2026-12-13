@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
-import { PencilSquareIcon, PlusIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { DocumentDuplicateIcon, PencilSquareIcon, PlusIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import api from "../../api/client";
+import { fetchAllMaterials } from "../../api/material";
+import CloneDialog from "../../components/CloneDialog";
 import { usePlugins } from "../../hooks/usePlugins";
-import type { ApiListResponse, Material } from "../../types";
+import type { ApiListResponse } from "../../types";
 import TestPlanDialog from "./TestPlanDialog";
 import VariableTestDialog from "./VariableTestDialog";
 import type { VariableTestConfiguration } from "./VariableTestDialog";
@@ -14,10 +16,6 @@ import type { RiskValue } from "./riskPercent";
 
 type PluginId = "sampling-z14" | "sampling-z19" | "sampling-squeglia";
 type Parameters = VariableTestConfiguration["parameters"];
-type MaterialPage = {
-  data: Material[];
-  meta: { pagination: { cursor: string | null; has_more: boolean } };
-};
 type RiskKey = "limiting_quality" | "beta" | "aql" | "alpha";
 const riskLabels: Record<RiskKey, string> = {
   limiting_quality: "Limiting quality",
@@ -121,25 +119,11 @@ function validSpecificationLimits(form: Form): boolean {
   return false;
 }
 
-async function loadMaterials(): Promise<Material[]> {
-  const all: Material[] = [];
-  let cursor: string | undefined;
-  do {
-    const response = await api.get<MaterialPage>("/materials", {
-      params: { limit: 200, ...(cursor ? { cursor } : {}) },
-    });
-    all.push(...response.data.data);
-    const pagination = response.data.meta.pagination;
-    cursor = pagination?.has_more ? pagination.cursor ?? undefined : undefined;
-    if (pagination?.has_more && !cursor) throw new Error("Missing material pagination cursor");
-  } while (cursor);
-  return all;
-}
-
 export default function SamplingPlansPage() {
   const qc = useQueryClient();
   const [form, setForm] = useState<Form>(emptyForm);
   const [editing, setEditing] = useState<string | null>(null);
+  const [cloneTarget, setCloneTarget] = useState<Plan | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [showTest, setShowTest] = useState(false);
   const [typeFilter, setTypeFilter] = useState("raw");
@@ -147,7 +131,7 @@ export default function SamplingPlansPage() {
     queryKey: ["sampling-plans"],
     queryFn: async () => (await api.get<ApiListResponse<Plan>>("/sampling-plans")).data.data,
   });
-  const materials = useQuery({ queryKey: ["sampling-plan-materials"], queryFn: loadMaterials });
+  const materials = useQuery({ queryKey: ["sampling-plan-materials"], queryFn: fetchAllMaterials });
   const plugins = usePlugins();
   const enabled = new Set((plugins.data?.data ?? []).filter((p) => p.is_running).map((p) => p.id));
   const canCreatePlan = !plugins.isLoading && !plugins.error
@@ -178,6 +162,19 @@ export default function SamplingPlansPage() {
     mutationFn: (id: string) => api.delete(`/sampling-plans/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["sampling-plans"] }),
   });
+  const clone = useMutation({
+    mutationFn: ({ plan, name }: { plan: Plan; name: string }) => api.post("/sampling-plans", {
+      name, description: plan.description, characteristic: plan.characteristic,
+      severity: plan.severity, plugin_id: plan.plugin_id, parameters: plan.parameters,
+      material_ids: plan.material_ids, sampling_unit_size: plan.sampling_unit_size,
+      limit_direction: plan.limit_direction, specification_limit: plan.specification_limit,
+    }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["sampling-plans"] }),
+  });
+  const handleClone = async (name: string) => {
+    await clone.mutateAsync({ plan: cloneTarget!, name });
+    setCloneTarget(null);
+  };
   const set = <K extends keyof Form>(key: K, value: Form[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
   const setLimitChecked = (side: "lower" | "upper", checked: boolean) => {
@@ -405,6 +402,15 @@ export default function SamplingPlansPage() {
               <td className="px-4 py-2.5 text-sm text-gray-600">{plan.material_ids.length}</td>
               <td className="px-4 py-2.5 text-right">
                 <div className="flex items-center justify-end gap-1">
+                  <button
+                    onClick={() => setCloneTarget(plan)}
+                    disabled={plugins.isLoading || !!plugins.error || !enabled.has(plan.plugin_id)}
+                    className="rounded p-1 text-gray-400 hover:bg-indigo-50 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-40"
+                    title={enabled.has(plan.plugin_id) ? "Clone" : "Enable this plan's plugin to clone"}
+                    aria-label={`Clone sampling plan ${plan.name}`}
+                  >
+                    <DocumentDuplicateIcon className="h-4 w-4" />
+                  </button>
                   <button onClick={() => edit(plan)} className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600" title="Edit">
                     <PencilSquareIcon className="h-4 w-4" />
                   </button>
@@ -426,5 +432,12 @@ export default function SamplingPlansPage() {
         </table>
       </div>
     </>}
+    {cloneTarget && <CloneDialog
+      title={`Clone Sampling Plan — ${cloneTarget.name}`}
+      label="New Name"
+      initialValue={cloneTarget.name}
+      onClose={() => setCloneTarget(null)}
+      onConfirm={handleClone}
+    />}
   </div>;
 }

@@ -16,6 +16,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.exceptions import NotFoundException
 from mes.framework.api.pagination import PaginationParams, paginate_query
@@ -55,7 +56,7 @@ class DataDefinitionService:
         """
         stmt = (
             select(DataDefinition)
-            .where(DataDefinition.is_active.is_(True))
+            .where(DataDefinition.is_active == sql_true())
             .options(selectinload(DataDefinition.step_rel).selectinload(ProcessSegment.route))
         )
         if step_id is not None:
@@ -77,7 +78,7 @@ class DataDefinitionService:
             select(DataDefinition)
             .where(
                 DataDefinition.id == definition_id,
-                DataDefinition.is_active.is_(True),
+                DataDefinition.is_active == sql_true(),
             )
             .options(selectinload(DataDefinition.step_rel).selectinload(ProcessSegment.route))
         )
@@ -99,7 +100,7 @@ class DataDefinitionService:
         existing = await session.execute(
             select(DataDefinition).where(
                 DataDefinition.code == kwargs["code"],
-                DataDefinition.is_active.is_(True),
+                DataDefinition.is_active == sql_true(),
             )
         )
         if existing.scalar_one_or_none() is not None:
@@ -133,7 +134,7 @@ class DataDefinitionService:
                 select(DataDefinition).where(
                     DataDefinition.code == new_code,
                     DataDefinition.id != definition_id,
-                    DataDefinition.is_active.is_(True),
+                    DataDefinition.is_active == sql_true(),
                 )
             )
             if existing.scalar_one_or_none() is not None:
@@ -233,7 +234,7 @@ class DataPointService:
             select(DataPoint)
             .where(
                 DataPoint.definition_id == defn.id,
-                DataPoint.is_active.is_(True),
+                DataPoint.is_active == sql_true(),
             )
             .order_by(DataPoint.collected_at.desc())
             .limit(1)
@@ -351,7 +352,7 @@ class DataPointService:
         definition_ids = {item["definition_id"] for item in items}
         stmt = select(DataDefinition).where(
             DataDefinition.id.in_(definition_ids),
-            DataDefinition.is_active.is_(True),
+            DataDefinition.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         defn_map: dict[UUID, DataDefinition] = {
@@ -396,7 +397,7 @@ class DataPointService:
         lot_id: UUID | None = None,
     ) -> tuple[Sequence[DataPoint], str | None, bool]:
         """Query data points with optional filters."""
-        stmt = select(DataPoint).where(DataPoint.is_active.is_(True))
+        stmt = select(DataPoint).where(DataPoint.is_active == sql_true())
         if definition_id is not None:
             stmt = stmt.where(DataPoint.definition_id == definition_id)
         if unit_id is not None:
@@ -412,7 +413,7 @@ class DataPointService:
         """Get a single data point by ID."""
         stmt = select(DataPoint).where(
             DataPoint.id == point_id,
-            DataPoint.is_active.is_(True),
+            DataPoint.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         point = result.scalar_one_or_none()
@@ -429,7 +430,7 @@ class DataPointService:
         """Get all data points collected for a specific WIP unit."""
         stmt = (
             select(DataPoint)
-            .where(DataPoint.unit_id == unit_id, DataPoint.is_active.is_(True))
+            .where(DataPoint.unit_id == unit_id, DataPoint.is_active == sql_true())
             .order_by(DataPoint.collected_at)
         )
         result = await session.execute(stmt)
@@ -444,7 +445,7 @@ class DataPointService:
             select(DataDefinition)
             .where(
                 DataDefinition.step_id == step_id,
-                DataDefinition.is_active.is_(True),
+                DataDefinition.is_active == sql_true(),
             )
             .order_by(DataDefinition.code)
         )

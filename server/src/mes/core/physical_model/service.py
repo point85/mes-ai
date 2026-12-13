@@ -15,6 +15,7 @@ from uuid import UUID
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.exceptions import ConflictException, NotFoundException
 from mes.framework.api.pagination import PaginationParams, paginate_query
@@ -49,13 +50,13 @@ class PhysicalModelService:
         params: PaginationParams,
     ) -> tuple[Sequence[Site], str | None, bool]:
         """List active sites with pagination."""
-        stmt = select(Site).where(Site.is_active.is_(True))
+        stmt = select(Site).where(Site.is_active == sql_true())
         return await paginate_query(session, stmt, Site, params)
 
     @staticmethod
     async def get_site(session: AsyncSession, site_id: UUID) -> Site:
         """Get a site by ID. Raises NotFoundException if not found."""
-        stmt = select(Site).where(Site.id == site_id, Site.is_active.is_(True))
+        stmt = select(Site).where(Site.id == site_id, Site.is_active == sql_true())
         result = await session.execute(stmt)
         site = result.scalar_one_or_none()
         if site is None:
@@ -67,7 +68,7 @@ class PhysicalModelService:
         """Create a new site. Raises DuplicateCodeException if code exists."""
         # Check uniqueness
         existing = await session.execute(
-            select(Site).where(Site.code == kwargs["code"], Site.is_active.is_(True))
+            select(Site).where(Site.code == kwargs["code"], Site.is_active == sql_true())
         )
         if existing.scalar_one_or_none() is not None:
             raise DuplicateCodeException("Site", kwargs["code"])
@@ -121,13 +122,13 @@ class PhysicalModelService:
         """List active areas belonging to a site."""
         # Validate parent exists
         await PhysicalModelService.get_site(session, site_id)
-        stmt = select(Area).where(Area.site_id == site_id, Area.is_active.is_(True))
+        stmt = select(Area).where(Area.site_id == site_id, Area.is_active == sql_true())
         return await paginate_query(session, stmt, Area, params)
 
     @staticmethod
     async def get_area(session: AsyncSession, area_id: UUID) -> Area:
         """Get an area by ID."""
-        stmt = select(Area).where(Area.id == area_id, Area.is_active.is_(True))
+        stmt = select(Area).where(Area.id == area_id, Area.is_active == sql_true())
         result = await session.execute(stmt)
         area = result.scalar_one_or_none()
         if area is None:
@@ -142,7 +143,7 @@ class PhysicalModelService:
         await PhysicalModelService.get_site(session, site_id)
 
         existing = await session.execute(
-            select(Area).where(Area.code == kwargs["code"], Area.is_active.is_(True))
+            select(Area).where(Area.code == kwargs["code"], Area.is_active == sql_true())
         )
         if existing.scalar_one_or_none() is not None:
             raise DuplicateCodeException("Area", kwargs["code"])
@@ -192,7 +193,7 @@ class PhysicalModelService:
         """List active production lines belonging to an area."""
         await PhysicalModelService.get_area(session, area_id)
         stmt = select(ProductionLine).where(
-            ProductionLine.area_id == area_id, ProductionLine.is_active.is_(True)
+            ProductionLine.area_id == area_id, ProductionLine.is_active == sql_true()
         )
         return await paginate_query(session, stmt, ProductionLine, params)
 
@@ -200,7 +201,7 @@ class PhysicalModelService:
     async def get_line(session: AsyncSession, line_id: UUID) -> ProductionLine:
         """Get a production line by ID."""
         stmt = select(ProductionLine).where(
-            ProductionLine.id == line_id, ProductionLine.is_active.is_(True)
+            ProductionLine.id == line_id, ProductionLine.is_active == sql_true()
         )
         result = await session.execute(stmt)
         line = result.scalar_one_or_none()
@@ -216,7 +217,7 @@ class PhysicalModelService:
         await PhysicalModelService.get_area(session, area_id)
 
         existing = await session.execute(
-            select(ProductionLine).where(ProductionLine.code == kwargs["code"], ProductionLine.is_active.is_(True))
+            select(ProductionLine).where(ProductionLine.code == kwargs["code"], ProductionLine.is_active == sql_true())
         )
         if existing.scalar_one_or_none() is not None:
             raise DuplicateCodeException("ProductionLine", kwargs["code"])
@@ -262,7 +263,7 @@ class PhysicalModelService:
         """Get a production line with its work cells eagerly loaded."""
         stmt = (
             select(ProductionLine)
-            .where(ProductionLine.id == line_id, ProductionLine.is_active.is_(True))
+            .where(ProductionLine.id == line_id, ProductionLine.is_active == sql_true())
             .options(selectinload(ProductionLine.work_cells))
         )
         result = await session.execute(stmt)
@@ -282,7 +283,7 @@ class PhysicalModelService:
         """List active work cells belonging to a production line."""
         await PhysicalModelService.get_line(session, line_id)
         stmt = select(WorkCell).where(
-            WorkCell.line_id == line_id, WorkCell.is_active.is_(True)
+            WorkCell.line_id == line_id, WorkCell.is_active == sql_true()
         )
         return await paginate_query(session, stmt, WorkCell, params)
 
@@ -292,7 +293,7 @@ class PhysicalModelService:
         params: PaginationParams,
     ) -> tuple[Sequence[WorkCell], str | None, bool]:
         """List all active work cells across all lines."""
-        stmt = select(WorkCell).where(WorkCell.is_active.is_(True))
+        stmt = select(WorkCell).where(WorkCell.is_active == sql_true())
         return await paginate_query(session, stmt, WorkCell, params)
 
     @staticmethod
@@ -301,14 +302,14 @@ class PhysicalModelService:
         params: PaginationParams,
     ) -> tuple[Sequence[ProductionLine], str | None, bool]:
         """List all active production lines across all areas."""
-        stmt = select(ProductionLine).where(ProductionLine.is_active.is_(True))
+        stmt = select(ProductionLine).where(ProductionLine.is_active == sql_true())
         return await paginate_query(session, stmt, ProductionLine, params)
 
     @staticmethod
     async def get_work_cell(session: AsyncSession, wc_id: UUID) -> WorkCell:
         """Get a work cell by ID."""
         stmt = select(WorkCell).where(
-            WorkCell.id == wc_id, WorkCell.is_active.is_(True)
+            WorkCell.id == wc_id, WorkCell.is_active == sql_true()
         )
         result = await session.execute(stmt)
         wc = result.scalar_one_or_none()
@@ -332,7 +333,7 @@ class PhysicalModelService:
         area = await PhysicalModelService.get_area(session, line.area_id)
 
         existing = await session.execute(
-            select(WorkCell).where(WorkCell.code == kwargs["code"], WorkCell.is_active.is_(True))
+            select(WorkCell).where(WorkCell.code == kwargs["code"], WorkCell.is_active == sql_true())
         )
         if existing.scalar_one_or_none() is not None:
             raise DuplicateCodeException("WorkCell", kwargs["code"])
@@ -401,7 +402,7 @@ class PhysicalModelService:
                     WorkCell.line_id,
                     WorkCell.area_id,
                     WorkCell.site_id,
-                ).where(WorkCell.id == wc_id, WorkCell.is_active.is_(True))
+                ).where(WorkCell.id == wc_id, WorkCell.is_active == sql_true())
             )
         ).one_or_none()
 
@@ -437,7 +438,7 @@ class PhysicalModelService:
         params: PaginationParams,
     ) -> tuple[Sequence[Equipment], str | None, bool]:
         """List all active equipment across all work cells."""
-        stmt = select(Equipment).where(Equipment.is_active.is_(True))
+        stmt = select(Equipment).where(Equipment.is_active == sql_true())
         return await paginate_query(session, stmt, Equipment, params)
 
     @staticmethod
@@ -449,7 +450,7 @@ class PhysicalModelService:
         """List active equipment belonging to a work cell."""
         await PhysicalModelService.get_work_cell(session, wc_id)
         stmt = select(Equipment).where(
-            Equipment.work_cell_id == wc_id, Equipment.is_active.is_(True)
+            Equipment.work_cell_id == wc_id, Equipment.is_active == sql_true()
         )
         return await paginate_query(session, stmt, Equipment, params)
 
@@ -457,7 +458,7 @@ class PhysicalModelService:
     async def get_equipment(session: AsyncSession, equip_id: UUID) -> Equipment:
         """Get equipment by ID."""
         stmt = select(Equipment).where(
-            Equipment.id == equip_id, Equipment.is_active.is_(True)
+            Equipment.id == equip_id, Equipment.is_active == sql_true()
         )
         result = await session.execute(stmt)
         equip = result.scalar_one_or_none()
@@ -473,7 +474,7 @@ class PhysicalModelService:
         await PhysicalModelService.get_work_cell(session, wc_id)
 
         existing = await session.execute(
-            select(Equipment).where(Equipment.code == kwargs["code"], Equipment.is_active.is_(True))
+            select(Equipment).where(Equipment.code == kwargs["code"], Equipment.is_active == sql_true())
         )
         if existing.scalar_one_or_none() is not None:
             raise DuplicateCodeException("Equipment", kwargs["code"])
@@ -537,7 +538,7 @@ class PhysicalModelService:
             )
             .where(
                 EquipmentMaterial.equipment_id == equip_id,
-                EquipmentMaterial.is_active.is_(True),
+                EquipmentMaterial.is_active == sql_true(),
             )
         )
         return await paginate_query(session, stmt, EquipmentMaterial, params)
@@ -555,7 +556,7 @@ class PhysicalModelService:
                 selectinload(EquipmentMaterial.reject_unit),
             )
             .where(
-                EquipmentMaterial.id == em_id, EquipmentMaterial.is_active.is_(True),
+                EquipmentMaterial.id == em_id, EquipmentMaterial.is_active == sql_true(),
             )
         )
         result = await session.execute(stmt)
@@ -578,7 +579,7 @@ class PhysicalModelService:
             select(EquipmentMaterial).where(
                 EquipmentMaterial.equipment_id == equip_id,
                 EquipmentMaterial.material_id == kwargs["material_id"],
-                EquipmentMaterial.is_active.is_(True),
+                EquipmentMaterial.is_active == sql_true(),
             )
         )
         if existing.scalar_one_or_none() is not None:
@@ -640,7 +641,7 @@ class PhysicalModelService:
                     EquipmentMaterial.material
                 ),
             )
-            .where(Equipment.id == equip_id, Equipment.is_active.is_(True))
+            .where(Equipment.id == equip_id, Equipment.is_active == sql_true())
         )
         result = await session.execute(stmt)
         equip = result.scalar_one_or_none()
@@ -708,7 +709,7 @@ class PhysicalModelService:
             .where(
                 EquipmentMaterial.equipment_id == equip_id,
                 MaterialDefinition.code == material_code,
-                EquipmentMaterial.is_active.is_(True),
+                EquipmentMaterial.is_active == sql_true(),
             )
         )
         result = await session.execute(stmt)
@@ -727,7 +728,7 @@ class PhysicalModelService:
         session: AsyncSession,
         params: PaginationParams,
     ) -> tuple[Sequence[EquipmentClass], str | None, bool]:
-        stmt = select(EquipmentClass).where(EquipmentClass.is_active.is_(True))
+        stmt = select(EquipmentClass).where(EquipmentClass.is_active == sql_true())
         return await paginate_query(session, stmt, EquipmentClass, params)
 
     @staticmethod
@@ -740,7 +741,7 @@ class PhysicalModelService:
                 selectinload(EquipmentClass.properties),
                 selectinload(EquipmentClass.equipment_members),
             )
-            .where(EquipmentClass.id == class_id, EquipmentClass.is_active.is_(True))
+            .where(EquipmentClass.id == class_id, EquipmentClass.is_active == sql_true())
         )
         result = await session.execute(stmt)
         ec = result.scalar_one_or_none()
@@ -753,7 +754,7 @@ class PhysicalModelService:
         session: AsyncSession, **kwargs: Any
     ) -> EquipmentClass:
         existing = await session.execute(
-            select(EquipmentClass).where(EquipmentClass.code == kwargs["code"], EquipmentClass.is_active.is_(True))
+            select(EquipmentClass).where(EquipmentClass.code == kwargs["code"], EquipmentClass.is_active == sql_true())
         )
         if existing.scalar_one_or_none() is not None:
             raise DuplicateCodeException("EquipmentClass", kwargs["code"])
@@ -798,7 +799,7 @@ class PhysicalModelService:
             select(EquipmentClassProperty)
             .where(
                 EquipmentClassProperty.equipment_class_id == class_id,
-                EquipmentClassProperty.is_active.is_(True),
+                EquipmentClassProperty.is_active == sql_true(),
             )
             .order_by(EquipmentClassProperty.name)
         )
@@ -811,7 +812,7 @@ class PhysicalModelService:
     ) -> EquipmentClassProperty:
         stmt = select(EquipmentClassProperty).where(
             EquipmentClassProperty.id == prop_id,
-            EquipmentClassProperty.is_active.is_(True),
+            EquipmentClassProperty.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         prop = result.scalar_one_or_none()
@@ -861,7 +862,7 @@ class PhysicalModelService:
             .options(selectinload(EquipmentCapability.properties))
             .where(
                 EquipmentCapability.equipment_id == equip_id,
-                EquipmentCapability.is_active.is_(True),
+                EquipmentCapability.is_active == sql_true(),
             )
             .order_by(EquipmentCapability.created_at)
         )
@@ -875,7 +876,7 @@ class PhysicalModelService:
         stmt = (
             select(EquipmentCapability)
             .options(selectinload(EquipmentCapability.properties))
-            .where(EquipmentCapability.id == cap_id, EquipmentCapability.is_active.is_(True))
+            .where(EquipmentCapability.id == cap_id, EquipmentCapability.is_active == sql_true())
         )
         result = await session.execute(stmt)
         cap = result.scalar_one_or_none()
@@ -914,7 +915,7 @@ class PhysicalModelService:
             .where(
                 EquipmentCapability.equipment_id == equipment_id,
                 EquipmentCapability.capability_type == capability_type,
-                EquipmentCapability.is_active.is_(True),
+                EquipmentCapability.is_active == sql_true(),
                 (
                     EquipmentCapability.equipment_class_id.is_(None)
                     if equipment_class_id is None

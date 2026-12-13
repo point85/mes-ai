@@ -41,6 +41,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy import true as sql_true
 
 from mes.core.product_def.models import (
     Disposition,
@@ -91,7 +92,7 @@ class RoutingEngineService:
                 select(OperationsDefinition)
                 .where(
                     OperationsDefinition.id == order.route_id,
-                    OperationsDefinition.is_active.is_(True),
+                    OperationsDefinition.is_active == sql_true(),
                 )
                 .options(selectinload(OperationsDefinition.steps))
             )
@@ -108,9 +109,9 @@ class RoutingEngineService:
             )
             .where(
                 OperationsDefinitionProductAssignment.product_id == order.product_id,
-                OperationsDefinitionProductAssignment.is_active.is_(True),
-                OperationsDefinition.is_default.is_(True),
-                OperationsDefinition.is_active.is_(True),
+                OperationsDefinitionProductAssignment.is_active == sql_true(),
+                OperationsDefinition.is_default == sql_true(),
+                OperationsDefinition.is_active == sql_true(),
             )
             .options(selectinload(OperationsDefinition.steps))
         )
@@ -127,8 +128,8 @@ class RoutingEngineService:
             )
             .where(
                 OperationsDefinitionProductAssignment.product_id == order.product_id,
-                OperationsDefinitionProductAssignment.is_active.is_(True),
-                OperationsDefinition.is_active.is_(True),
+                OperationsDefinitionProductAssignment.is_active == sql_true(),
+                OperationsDefinition.is_active == sql_true(),
             )
             .options(selectinload(OperationsDefinition.steps))
             .order_by(OperationsDefinition.created_at)
@@ -170,7 +171,7 @@ class RoutingEngineService:
         in_rows = (await session.execute(
             select(ProcessSegmentInputDisposition.step_id).where(
                 ProcessSegmentInputDisposition.step_id.in_(step_ids),
-                ProcessSegmentInputDisposition.is_active.is_(True),
+                ProcessSegmentInputDisposition.is_active == sql_true(),
             )
         )).all()
         steps_with_inputs = {row[0] for row in in_rows}
@@ -222,8 +223,8 @@ class RoutingEngineService:
             )
             .where(
                 ProcessSegmentOutputDisposition.step_id == current_step_id,
-                ProcessSegmentOutputDisposition.is_active.is_(True),
-                Disposition.is_active.is_(True),
+                ProcessSegmentOutputDisposition.is_active == sql_true(),
+                Disposition.is_active == sql_true(),
             )
             .order_by(ProcessSegmentOutputDisposition.position)
         )
@@ -273,9 +274,9 @@ class RoutingEngineService:
             )
             .where(
                 ProcessSegment.route_id == route.id,
-                ProcessSegment.is_active.is_(True),
+                ProcessSegment.is_active == sql_true(),
                 ProcessSegmentInputDisposition.disposition_id == chosen.id,
-                ProcessSegmentInputDisposition.is_active.is_(True),
+                ProcessSegmentInputDisposition.is_active == sql_true(),
             )
         )
         rows = (await session.execute(next_stmt)).scalars().all()
@@ -320,8 +321,8 @@ class RoutingEngineService:
             )
             .where(
                 ProcessSegmentOutputDisposition.step_id == step_id,
-                ProcessSegmentOutputDisposition.is_active.is_(True),
-                Disposition.is_active.is_(True),
+                ProcessSegmentOutputDisposition.is_active == sql_true(),
+                Disposition.is_active == sql_true(),
             )
             .order_by(ProcessSegmentOutputDisposition.position)
         )
@@ -349,8 +350,8 @@ class RoutingEngineService:
                 )
                 .where(
                     ProcessSegment.route_id == route_id,
-                    ProcessSegment.is_active.is_(True),
-                    ProcessSegmentInputDisposition.is_active.is_(True),
+                    ProcessSegment.is_active == sql_true(),
+                    ProcessSegmentInputDisposition.is_active == sql_true(),
                     ProcessSegmentInputDisposition.disposition_id.in_(
                         [o.id for o in outputs]
                     ),

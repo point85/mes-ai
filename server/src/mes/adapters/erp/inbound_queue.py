@@ -47,6 +47,7 @@ from pydantic import BaseModel as PydanticBaseModel, Field
 from sqlalchemy import Integer, String, Text, DateTime, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import true as sql_true
 
 from mes.framework.db import BaseModel
 from mes.framework.events import MESEvent, event_bus
@@ -347,7 +348,7 @@ class ERPInboundQueueService:
                 select(ERPInboundOrder.id).where(
                     ERPInboundOrder.erp_reference == payload["erp_reference"],
                     ERPInboundOrder.status.in_(("pending", "retry")),
-                    ERPInboundOrder.is_active.is_(True),
+                    ERPInboundOrder.is_active == sql_true(),
                 )
             )
             if existing.scalar_one_or_none() is not None:
@@ -393,7 +394,7 @@ class ERPInboundQueueService:
                     (ERPInboundOrder.status == "retry")
                     & (ERPInboundOrder.next_retry_at <= now),
                 ),
-                ERPInboundOrder.is_active.is_(True),
+                ERPInboundOrder.is_active == sql_true(),
             )
             .order_by(ERPInboundOrder.created_at)
             .limit(batch_size)
@@ -464,7 +465,7 @@ class ERPInboundQueueService:
         """List inbound order queue items, optionally filtered by status."""
         stmt = (
             select(ERPInboundOrder)
-            .where(ERPInboundOrder.is_active.is_(True))
+            .where(ERPInboundOrder.is_active == sql_true())
             .order_by(ERPInboundOrder.created_at.desc())
             .limit(limit)
         )
@@ -480,7 +481,7 @@ class ERPInboundQueueService:
 
         stmt = (
             select(ERPInboundOrder.status, func.count())
-            .where(ERPInboundOrder.is_active.is_(True))
+            .where(ERPInboundOrder.is_active == sql_true())
             .group_by(ERPInboundOrder.status)
         )
         result = await session.execute(stmt)
@@ -502,7 +503,7 @@ class ERPInboundQueueService:
 
         stmt = select(ERPInboundOrder).where(
             ERPInboundOrder.id == UUID(item_id),
-            ERPInboundOrder.is_active.is_(True),
+            ERPInboundOrder.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         item = result.scalar_one_or_none()

@@ -119,8 +119,8 @@ export default function Sidebar() {
         { label: "Roles", to: "/admin/roles", icon: ShieldCheckIcon, helpTopic: "roles" as HelpTopic },
         { label: "Plugins", to: "/plugins", icon: PuzzlePieceIcon, helpTopic: "plugins" as HelpTopic },
         { label: "Settings", to: "/admin/settings", icon: Cog6ToothIcon, helpTopic: "settings" as HelpTopic },
-        { label: "Export", icon: ArrowDownTrayIcon, onClick: () => setShowExport(true) },
-        { label: "Import", icon: ArrowUpTrayIcon, onClick: () => setShowImport(true) },
+        { label: "Export", icon: ArrowDownTrayIcon, onClick: () => setShowExport(true), helpTopic: "export" },
+        { label: "Import", icon: ArrowUpTrayIcon, onClick: () => setShowImport(true), helpTopic: "import" },
       ],
     },
     {

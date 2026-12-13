@@ -143,6 +143,21 @@ class SupplierCreate(BaseModel):
         return value
 
 
+class SupplierImport(SupplierCreate):
+    """Schema for restoring an ERP supplier's source identity."""
+
+    source_system: str = Field(..., min_length=1, max_length=50)
+    external_id: str = Field(..., min_length=1, max_length=255)
+
+    @field_validator("source_system", "external_id")
+    @classmethod
+    def identity_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("supplier identity must not be blank")
+        return value
+
+
 class SupplierRead(BaseModel):
     """Schema for returning a supplier."""
 

@@ -16,6 +16,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.exceptions import NotFoundException
 
@@ -97,7 +98,7 @@ class EquipmentStateEngine:
         """Look up a state model by its plugin identifier."""
         stmt = select(EquipmentStateModel).where(
             EquipmentStateModel.model_id == model_id,
-            EquipmentStateModel.is_active.is_(True),
+            EquipmentStateModel.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         model = result.scalar_one_or_none()
@@ -114,7 +115,7 @@ class EquipmentStateEngine:
         """Return all active state model definitions."""
         stmt = (
             select(EquipmentStateModel)
-            .where(EquipmentStateModel.is_active.is_(True))
+            .where(EquipmentStateModel.is_active == sql_true())
             .order_by(EquipmentStateModel.name)
         )
         result = await session.execute(stmt)
@@ -177,7 +178,7 @@ class EquipmentStateEngine:
         # Fetch equipment
         eq_stmt = select(Equipment).where(
             Equipment.id == equipment_id,
-            Equipment.is_active.is_(True),
+            Equipment.is_active == sql_true(),
         )
         result = await session.execute(eq_stmt)
         equipment = result.scalar_one_or_none()

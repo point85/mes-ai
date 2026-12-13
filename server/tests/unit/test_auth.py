@@ -30,6 +30,40 @@ def test_auth_mode_defaults_to_none(monkeypatch):
     assert Settings(_env_file=None).AUTH_MODE == "none"
 
 
+@pytest.mark.asyncio
+async def test_import_can_update_custom_role_and_clear_user_profile_without_password_change():
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from mes.framework.api.exceptions import ValidationException
+    from mes.framework.auth.models import Permission, Role, User
+    from mes.framework.auth.routes import update_role, update_user
+    from mes.framework.auth.schemas import RoleUpdate, UserUpdate
+    from mes.framework.db.base import Base
+
+    engine = create_async_engine("sqlite+aiosqlite://")
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(lambda sync: Base.metadata.create_all(
+                sync, tables=[Role.__table__, Permission.__table__, User.__table__],
+            ))
+        async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+            custom = Role(name="quality", description="old", is_system=False)
+            system = Role(name="admin", description="protected", is_system=True)
+            user = User(username="transfer", email="old@example.invalid", full_name="Old", hashed_password="unchanged")
+            session.add_all([custom, system, user])
+            await session.commit()
+
+            result = await update_role(custom.id, RoleUpdate(description="new"), session, None)
+            assert result["data"]["description"] == "new"
+            with pytest.raises(ValidationException):
+                await update_role(system.id, RoleUpdate(description="changed"), session, None)
+            assert system.description == "protected"
+            await update_user(user.id, UserUpdate(email=None, full_name=None), session, None)
+            assert user.email is None and user.full_name is None
+            assert user.hashed_password == "unchanged"
+    finally:
+        await engine.dispose()
+
+
 def test_operator_role_includes_runtime_and_inventory_permissions():
     permissions = set(DEFAULT_ROLES["operator"]["permissions"])
     assert {

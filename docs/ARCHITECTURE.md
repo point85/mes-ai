@@ -754,7 +754,7 @@ Log level and file name are editable from dt-client **Admin → Settings** under
 
 ### 11.1 Auth Modes
 
-The server supports three authentication modes, controlled by `MES_AUTH_MODE` in `server/.env`. The default is `none` in server settings and the install/run scripts; authentication is opt-in:
+The server supports three authentication modes, controlled by `MES_AUTH_MODE` in `server/.env` or the environment. The default in server settings is `none`; authentication is opt-in. The Windows development launcher `run-server.ps1` always runs its server with `none`, regardless of the configured mode. It listens on all interfaces and must only be used in a trusted development environment:
 
 | Mode | Description | Use Case |
 |------|-------------|----------|

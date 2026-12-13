@@ -92,3 +92,59 @@ def test_supplier_material_filter() -> None:
         material_filter.select_option("")
         expect(page.get_by_text("3 suppliers", exact=True)).to_be_visible()
         browser.close()
+
+
+def test_clone_supplier() -> None:
+    supplier = {
+        "id": "supplier", "name": "Original", "description": "Ingredients",
+        "source_system": "erp", "external_id": "ERP-1",
+    }
+    suppliers = [supplier]
+    requests = []
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+
+        def mock(route: Route) -> None:
+            path = route.request.url.split("?")[0]
+            if path.endswith("/suppliers/material-directory"):
+                route.fulfill(json={"data": {"suppliers": suppliers, "materials": []}})
+            elif path.endswith("/suppliers") and route.request.method == "POST":
+                body = route.request.post_data_json
+                requests.append(body)
+                if body["name"] == "Original":
+                    route.fulfill(status=409, json={"error": {"message": "Supplier already exists"}})
+                else:
+                    clone = {
+                        "id": "clone", "name": body["name"], "description": body["description"],
+                        "source_system": "local", "external_id": "local-id",
+                    }
+                    suppliers.append(clone)
+                    route.fulfill(status=201, json={"data": clone})
+            else:
+                route.fulfill(json={"data": []})
+
+        page.route("**/health", lambda route: route.fulfill(json={"auth_mode": "none"}))
+        page.route("**/api/v1/**", mock)
+        page.goto(f"{os.environ.get('DT_CLIENT_URL', 'http://127.0.0.1:5173')}/suppliers")
+        page.get_by_role("button", name="Clone supplier Original").click()
+        expect(page.get_by_role("heading", name="Clone Supplier — Original")).to_be_visible()
+        form = page.locator("form").filter(has=page.get_by_role("button", name="Clone", exact=True))
+        name = form.locator("input")
+        expect(name).to_have_value("Original")
+        form.get_by_role("button", name="Cancel").click()
+        assert requests == []
+
+        page.get_by_role("button", name="Clone supplier Original").click()
+        form.get_by_role("button", name="Clone", exact=True).click()
+        expect(form.get_by_text("Supplier already exists")).to_be_visible()
+        name.fill("  Copy  ")
+        form.get_by_role("button", name="Clone", exact=True).click()
+        expect(page.get_by_role("heading", name="Clone Supplier — Original")).to_have_count(0)
+        expect(page.get_by_role("row").filter(has_text="Copy")).to_contain_text("Ingredients")
+        assert requests == [
+            {"name": "Original", "description": "Ingredients"},
+            {"name": "Copy", "description": "Ingredients"},
+        ]
+        browser.close()

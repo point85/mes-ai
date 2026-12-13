@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+
+if [ "$1" = configure ]; then
+    systemd-sysusers /usr/lib/sysusers.d/mes-ai.conf
+    systemd-tmpfiles --create /usr/lib/tmpfiles.d/mes-ai.conf
+    uid=$(id -u mes-ai)
+    group=$(getent group mes-ai)
+    gid=$(printf '%s\n' "$group" | cut -d: -f3)
+    marker=/etc/mes-ai/.mes-ai-managed
+    if [ -e "$marker" ] || [ -L "$marker" ]; then
+        if [ ! -f "$marker" ] || [ -L "$marker" ] || \
+            [ "$(stat -c %u "$marker")" != 0 ] || [ "$(stat -c %a "$marker")" != 600 ] || \
+            [ "$(cat "$marker")" != "$uid:$gid" ]; then
+            echo "mes-ai-server: invalid retained installation marker; refusing to overwrite it." >&2
+            exit 1
+        fi
+    else
+        (umask 077; set -C; printf '%s:%s\n' "$uid" "$gid" > "$marker")
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+    else
+        echo "mes-ai-server: systemd is not running; reload it before starting the service." >&2
+    fi
+    echo "mes-ai-server: check /etc/mes-ai/.env and the driver, then run migrations before enabling and starting the service."
+fi

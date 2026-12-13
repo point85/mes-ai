@@ -53,6 +53,10 @@ function summarizeParsed(parsed: ParsedZip): string {
   if (parsed.equipment_classes.length) parts.push(`${parsed.equipment_classes.length} Equipment Class(es)`);
   if (parsed.storage_locations.length) parts.push(`${parsed.storage_locations.length} Storage Location(s)`);
   if (parsed.materials.length)        parts.push(`${parsed.materials.length} Material(s)`);
+  if (parsed.suppliers.length)        parts.push(`${parsed.suppliers.length} Supplier(s)`);
+  if (parsed.sampling_plans.length)   parts.push(`${parsed.sampling_plans.length} Sampling Plan(s)`);
+  if (parsed.roles.length)            parts.push(`${parsed.roles.length} Role(s)`);
+  if (parsed.users.length)            parts.push(`${parsed.users.length} User(s)`);
   if (parsed.dispositions.length)     parts.push(`${parsed.dispositions.length} Disposition(s)`);
   if (parsed.sites.length)            parts.push(`${parsed.sites.length} Site(s)`);
   if (parsed.products.length)         parts.push(`${parsed.products.length} Product(s)`);
@@ -246,6 +250,21 @@ export default function ImportDialog({ onClose }: Props) {
                 <p className="text-sm text-gray-700">
                   Archive contains: <span className="font-medium">{summarizeParsed(parsed)}</span>.
                 </p>
+
+                {parsed.users.length > 0 && (
+                  <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                    Passwords are not exported. Newly created local users receive random passwords;
+                    an administrator must reset each password. Existing passwords are unchanged.
+                    OIDC users must be provisioned by their identity provider. Overwriting users
+                    replaces their role assignments.
+                  </p>
+                )}
+                {parsed.roles.length > 0 && (
+                  <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                    Overwriting custom roles replaces their permissions. Built-in system roles
+                    cannot be overwritten; choose Skip for those conflicts.
+                  </p>
+                )}
 
                 {conflicts.length === 0 ? (
                   <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-md px-3 py-2">

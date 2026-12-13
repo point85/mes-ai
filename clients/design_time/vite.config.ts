@@ -22,6 +22,8 @@ export default defineConfig({
       injectRegister: 'auto',
       devOptions: {
         enabled: true,
+        // Development serves assets on demand instead of producing a build to scan.
+        suppressWarnings: true,
       },
       includeAssets: ['vite.svg'],
       manifest: {
@@ -59,6 +61,10 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     proxy: {
+      '/health': {
+        target: MES_SERVER,
+        changeOrigin: true,
+      },
       '/api': {
         target: MES_SERVER,
         changeOrigin: true,

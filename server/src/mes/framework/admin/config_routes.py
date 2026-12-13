@@ -32,7 +32,7 @@ logger = logging.getLogger("mes.admin.config")
 router = APIRouter(prefix="/api/v1/admin/config", tags=["Admin – Config"])
 
 # Absolute path to the .env file (one directory up from this file's package root)
-_ENV_FILE = Path(__file__).resolve().parents[4] / ".env"
+_ENV_FILE = Path(os.environ.get("MES_CONFIG_FILE", Path(__file__).resolve().parents[4] / ".env"))
 
 _MASK = "••••••"
 

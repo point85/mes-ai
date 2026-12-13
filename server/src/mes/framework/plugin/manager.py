@@ -203,8 +203,10 @@ class PluginManager:
 
         # Load Python module as a package so relative imports work
         plugin_module_path = plugin_path / "plugin.py"
-        if not plugin_module_path.exists():
-            raise FileNotFoundError(f"Plugin entry point not found: {plugin_module_path}")
+        if not plugin_module_path.is_file():
+            plugin_module_path = plugin_path / "plugin.pyc"
+        if not plugin_module_path.is_file():
+            raise FileNotFoundError(f"Plugin entry point not found in: {plugin_path}")
 
         package_name = f"mes_plugin_{plugin_id.replace('-', '_')}"
         module_name = f"{package_name}.plugin"
@@ -216,6 +218,8 @@ class PluginManager:
 
         # Create a virtual package for the plugin directory
         pkg_init = plugin_path / "__init__.py"
+        if not pkg_init.is_file():
+            pkg_init = plugin_path / "__init__.pyc"
         pkg_spec = importlib.util.spec_from_file_location(
             package_name,
             str(pkg_init) if pkg_init.exists() else None,
@@ -228,10 +232,7 @@ class PluginManager:
                 pkg_spec.loader.exec_module(pkg_module)
 
         # Load plugin.py as a sub-module of the package
-        spec = importlib.util.spec_from_file_location(
-            module_name, plugin_module_path,
-            submodule_search_locations=[],
-        )
+        spec = importlib.util.spec_from_file_location(module_name, plugin_module_path)
         if spec is None or spec.loader is None:
             raise ImportError(f"Cannot create module spec for {plugin_module_path}")
 

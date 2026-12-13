@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from sqlalchemy import Boolean, Column, Float, ForeignKey, Index, JSON, String, Table, Text, UniqueConstraint, Uuid
+from sqlalchemy import Boolean, Column, Float, ForeignKey, Index, JSON, String, Table, Text, UniqueConstraint, Uuid, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from mes.framework.db.base import Base, BaseModel
@@ -46,7 +46,7 @@ class SamplingInspection(BaseModel):
     lot_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("material_lots.id"), nullable=False, index=True)
     plan_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("sampling_plans.id"), nullable=False)
     supplier_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True, index=True)
-    lot_received: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    lot_received: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     lot_number: Mapped[str] = mapped_column(String(200), nullable=False)
     supplier_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     material_name: Mapped[str] = mapped_column(String(255), nullable=False)

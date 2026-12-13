@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import true as sql_true
 
 from mes.config import settings
 from mes.framework.api.exceptions import (
@@ -37,6 +38,7 @@ from .schemas import (
     RefreshTokenRequest,
     RoleCreate,
     RoleRead,
+    RoleUpdate,
     TokenResponse,
     UserCreate,
     UserRead,
@@ -173,7 +175,7 @@ async def list_users(
     """List all active users with their roles (admin only)."""
     result = await session.execute(
         select(User)
-        .where(User.is_active.is_(True))
+        .where(User.is_active == sql_true())
         .options(selectinload(User.user_roles).selectinload(UserRole.role))
         .order_by(User.username)
     )
@@ -231,9 +233,9 @@ async def update_user(
     if user is None or not user.is_active:
         raise NotFoundException(resource="User", resource_id=str(user_id))
 
-    if body.email is not None:
+    if "email" in body.model_fields_set:
         user.email = body.email
-    if body.full_name is not None:
+    if "full_name" in body.model_fields_set:
         user.full_name = body.full_name
     if body.is_active is not None:
         user.is_active = body.is_active
@@ -323,7 +325,7 @@ async def list_roles(
     _user: User = Depends(require_permission("auth.role.read")),
 ):
     """List all roles."""
-    result = await session.execute(select(Role).where(Role.is_active.is_(True)))
+    result = await session.execute(select(Role).where(Role.is_active == sql_true()))
     roles = result.scalars().all()
     role_data = []
     for role in roles:
@@ -367,6 +369,31 @@ async def create_role(
             permissions=[],
         ).model_dump()
     )
+
+
+@router.put("/roles/{role_id}")
+async def update_role(
+    role_id: UUID,
+    body: RoleUpdate,
+    session: AsyncSession = Depends(get_db_session),
+    _admin: User = Depends(require_permission("auth.role.update")),
+):
+    """Update a custom role's description."""
+    role = await session.get(Role, role_id)
+    if role is None or not role.is_active:
+        raise NotFoundException(resource="Role", resource_id=str(role_id))
+    if role.is_system:
+        raise ValidationException(message="Cannot modify built-in system roles")
+    if "description" in body.model_fields_set:
+        role.description = body.description
+    await session.commit()
+    perms = await session.execute(
+        select(Permission.permission).where(Permission.role_id == role.id)
+    )
+    return success_response(RoleRead(
+        id=role.id, name=role.name, description=role.description,
+        is_system=role.is_system, permissions=list(perms.scalars().all()),
+    ).model_dump())
 
 
 @router.post("/roles/{role_id}/permissions")

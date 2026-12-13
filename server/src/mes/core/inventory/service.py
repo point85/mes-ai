@@ -14,6 +14,7 @@ from uuid import UUID
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.exceptions import NotFoundException
 from mes.framework.api.pagination import PaginationParams, paginate_query
@@ -81,7 +82,7 @@ async def _is_unit_in_stock(session: AsyncSession, material_lot_id: UUID) -> boo
     total = (await session.execute(
         select(func.coalesce(func.sum(InventoryBalance.quantity_on_hand), 0.0)).where(
             InventoryBalance.material_lot_id == material_lot_id,
-            InventoryBalance.is_active.is_(True),
+            InventoryBalance.is_active == sql_true(),
         )
     )).scalar_one()
     return float(total) > 0
@@ -103,7 +104,7 @@ class StorageLocationService:
         site_id: UUID | None = None,
     ) -> tuple[Sequence[StorageLocation], str | None, bool]:
         """List active storage locations with optional filters."""
-        stmt = select(StorageLocation).where(StorageLocation.is_active.is_(True))
+        stmt = select(StorageLocation).where(StorageLocation.is_active == sql_true())
         if location_type is not None:
             stmt = stmt.where(StorageLocation.location_type == location_type)
         if site_id is not None:
@@ -117,7 +118,7 @@ class StorageLocationService:
         """Get a storage location by ID. Raises NotFoundException if missing."""
         stmt = select(StorageLocation).where(
             StorageLocation.id == location_id,
-            StorageLocation.is_active.is_(True),
+            StorageLocation.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         location = result.scalar_one_or_none()
@@ -135,7 +136,7 @@ class StorageLocationService:
         existing = await session.execute(
             select(StorageLocation).where(
                 StorageLocation.code == kwargs["code"],
-                StorageLocation.is_active.is_(True),
+                StorageLocation.is_active == sql_true(),
             ),
         )
         if existing.scalar_one_or_none() is not None:
@@ -199,7 +200,7 @@ class InventoryBalanceService:
         location_id: UUID | None = None,
     ) -> tuple[Sequence[InventoryBalance], str | None, bool]:
         """List inventory balances with optional filters."""
-        stmt = select(InventoryBalance).where(InventoryBalance.is_active.is_(True))
+        stmt = select(InventoryBalance).where(InventoryBalance.is_active == sql_true())
         if material_lot_id is not None:
             stmt = stmt.where(InventoryBalance.material_lot_id == material_lot_id)
         if location_id is not None:
@@ -216,7 +217,7 @@ class InventoryBalanceService:
         stmt = select(InventoryBalance).where(
             InventoryBalance.material_lot_id == material_lot_id,
             InventoryBalance.location_id == location_id,
-            InventoryBalance.is_active.is_(True),
+            InventoryBalance.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         return result.scalar_one_or_none()
@@ -250,7 +251,7 @@ class InventoryBalanceService:
         total = (await session.execute(
             select(func.coalesce(func.sum(InventoryBalance.quantity_on_hand), 0.0)).where(
                 InventoryBalance.material_lot_id == material_lot_id,
-                InventoryBalance.is_active.is_(True),
+                InventoryBalance.is_active == sql_true(),
             )
         )).scalar_one()
         lot = await session.get(MaterialLot, material_lot_id)
@@ -277,7 +278,7 @@ class InventoryTransactionService:
     ) -> tuple[Sequence[InventoryTransaction], str | None, bool]:
         """List inventory transactions with optional filters."""
         stmt = select(InventoryTransaction).where(
-            InventoryTransaction.is_active.is_(True),
+            InventoryTransaction.is_active == sql_true(),
         )
         if material_lot_id is not None:
             stmt = stmt.where(InventoryTransaction.material_lot_id == material_lot_id)

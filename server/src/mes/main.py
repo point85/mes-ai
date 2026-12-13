@@ -12,6 +12,7 @@ if sys.platform == "win32":
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from sqlalchemy import true as sql_true
 from mes.config import settings
 from mes.framework.api.exceptions import register_exception_handlers
 from mes.framework.auth.routes import router as auth_router
@@ -170,9 +171,9 @@ async def _get_installed_enabled_plugin_ids() -> dict[str, dict]:
                     PluginConfig.parameter_values,
                     PluginConfig.config_overrides,
                 ).where(
-                    PluginConfig.installed.is_(True),
-                    PluginConfig.enabled.is_(True),
-                    PluginConfig.is_active.is_(True),
+                    PluginConfig.installed == sql_true(),
+                    PluginConfig.enabled == sql_true(),
+                    PluginConfig.is_active == sql_true(),
                 )
             )
             out: dict[str, dict] = {}

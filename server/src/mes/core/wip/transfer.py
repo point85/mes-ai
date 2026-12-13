@@ -15,6 +15,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import true as sql_true
 
 from mes.core.inventory.models import StorageLocation
 from mes.core.inventory.service import InventoryTransactionService
@@ -67,8 +68,8 @@ async def resolve_output_material(
         )
         .where(
             OperationsDefinitionMaterialAssignment.route_id == route.id,
-            OperationsDefinitionMaterialAssignment.is_active.is_(True),
-            MaterialDefinition.is_active.is_(True),
+            OperationsDefinitionMaterialAssignment.is_active == sql_true(),
+            MaterialDefinition.is_active == sql_true(),
             MaterialDefinition.material_type == OUTPUT_MATERIAL_TYPE,
         )
     )).scalars().all()
@@ -86,7 +87,7 @@ async def resolve_output_material(
         .where(
             ProcessSegment.route_id == route.id,
             SegmentMaterialRequirement.material_use == "produced",
-            MaterialDefinition.is_active.is_(True),
+            MaterialDefinition.is_active == sql_true(),
             MaterialDefinition.material_type == OUTPUT_MATERIAL_TYPE,
         )
         .distinct()
@@ -100,7 +101,7 @@ async def resolve_output_material(
         same_code = (await session.execute(
             select(MaterialDefinition).where(
                 MaterialDefinition.code == product.code,
-                MaterialDefinition.is_active.is_(True),
+                MaterialDefinition.is_active == sql_true(),
                 MaterialDefinition.material_type == OUTPUT_MATERIAL_TYPE,
             )
         )).scalars().all()

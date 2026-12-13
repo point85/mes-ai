@@ -35,6 +35,7 @@ function erpDetectPlugin(): Plugin {
 }
 
 export default defineConfig({
+  resolve: { dedupe: ['react', 'react-dom'] },
   plugins: [
     react(),
     tailwindcss(),

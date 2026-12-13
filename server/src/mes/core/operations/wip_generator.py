@@ -21,6 +21,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import true as sql_true
 
 from mes.core.product_def.models import ProductDefinition
 from mes.core.operations.models import OperationsRequest
@@ -87,7 +88,7 @@ async def process_released_orders(session: AsyncSession) -> int:
         select(OperationsRequest)
         .where(
             OperationsRequest.status == "released",
-            OperationsRequest.is_active.is_(True),
+            OperationsRequest.is_active == sql_true(),
         )
         .order_by(OperationsRequest.priority.desc(), OperationsRequest.created_at)
     )

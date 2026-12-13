@@ -9,6 +9,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.exceptions import NotFoundException
 from mes.framework.events import event_bus
@@ -22,7 +23,7 @@ class QualityTestService:
 
     @staticmethod
     async def list_tests(session: AsyncSession) -> Sequence[QualityTest]:
-        stmt = select(QualityTest).where(QualityTest.is_active.is_(True)).order_by(QualityTest.code)
+        stmt = select(QualityTest).where(QualityTest.is_active == sql_true()).order_by(QualityTest.code)
         result = await session.execute(stmt)
         return list(result.scalars().all())
 
@@ -30,7 +31,7 @@ class QualityTestService:
     async def get_test(session: AsyncSession, test_id: UUID) -> QualityTest:
         stmt = select(QualityTest).where(
             QualityTest.id == test_id,
-            QualityTest.is_active.is_(True),
+            QualityTest.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         obj = result.scalar_one_or_none()
@@ -77,7 +78,7 @@ class TestResultService:
     async def get_result(session: AsyncSession, result_id: UUID) -> TestResult:
         stmt = select(TestResult).where(
             TestResult.id == result_id,
-            TestResult.is_active.is_(True),
+            TestResult.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         obj = result.scalar_one_or_none()
@@ -89,7 +90,7 @@ class TestResultService:
     async def list_results(session: AsyncSession) -> Sequence[TestResult]:
         stmt = (
             select(TestResult)
-            .where(TestResult.is_active.is_(True))
+            .where(TestResult.is_active == sql_true())
             .order_by(TestResult.tested_at.desc())
         )
         result = await session.execute(stmt)
@@ -110,7 +111,7 @@ class NonConformanceService:
     async def get_nc(session: AsyncSession, nc_id: UUID) -> NonConformance:
         stmt = select(NonConformance).where(
             NonConformance.id == nc_id,
-            NonConformance.is_active.is_(True),
+            NonConformance.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         obj = result.scalar_one_or_none()
@@ -122,7 +123,7 @@ class NonConformanceService:
     async def list_ncs(session: AsyncSession) -> Sequence[NonConformance]:
         stmt = (
             select(NonConformance)
-            .where(NonConformance.is_active.is_(True))
+            .where(NonConformance.is_active == sql_true())
             .order_by(NonConformance.created_at.desc())
         )
         result = await session.execute(stmt)

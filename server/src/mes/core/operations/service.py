@@ -14,6 +14,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.exceptions import NotFoundException
 from mes.framework.api.pagination import PaginationParams, paginate_query
@@ -44,7 +45,7 @@ class OperationsRequestService:
         product_id: UUID | None = None,
     ) -> tuple[Sequence[OperationsRequest], str | None, bool]:
         """List active production orders with optional filters."""
-        stmt = select(OperationsRequest).where(OperationsRequest.is_active.is_(True))
+        stmt = select(OperationsRequest).where(OperationsRequest.is_active == sql_true())
         if status is not None:
             stmt = stmt.where(OperationsRequest.status == status)
         if product_id is not None:
@@ -60,7 +61,7 @@ class OperationsRequestService:
             OperationsRequest.id == order_id
         )
         if not include_inactive:
-            stmt = stmt.where(OperationsRequest.is_active.is_(True))
+            stmt = stmt.where(OperationsRequest.is_active == sql_true())
         result = await session.execute(stmt)
         order = result.scalar_one_or_none()
         if order is None:

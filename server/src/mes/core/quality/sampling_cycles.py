@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy import true as sql_true
 from starlette.concurrency import run_in_threadpool
 from pydantic import ValidationError
 
@@ -30,8 +31,8 @@ logger = logging.getLogger("mes.quality")
 async def current_cycle(session: AsyncSession, lot_id: UUID) -> SamplingCycle | None:
     result = await session.execute(select(SamplingCycle).where(
         SamplingCycle.lot_id == lot_id,
-        SamplingCycle.is_current.is_(True),
-        SamplingCycle.is_active.is_(True),
+        SamplingCycle.is_current == sql_true(),
+        SamplingCycle.is_active == sql_true(),
     ))
     return result.scalar_one_or_none()
 
@@ -44,7 +45,7 @@ async def has_quality_hold(session: AsyncSession, lot: MaterialLot) -> bool:
         sampling_plan_materials, sampling_plan_materials.c.sampling_plan_id == SamplingPlan.id,
     ).where(
         sampling_plan_materials.c.material_id == lot.material_id,
-        SamplingPlan.is_active.is_(True),
+        SamplingPlan.is_active == sql_true(),
     ).exists())))
 
 
@@ -65,7 +66,7 @@ async def start_cycle(
             sampling_plan_materials, sampling_plan_materials.c.sampling_plan_id == SamplingPlan.id,
         ).options(selectinload(SamplingPlan.materials)).where(
             sampling_plan_materials.c.material_id == lot.material_id,
-            SamplingPlan.is_active.is_(True),
+            SamplingPlan.is_active == sql_true(),
         ).order_by(SamplingPlan.name, SamplingPlan.id),
     )
     plans = list(result.scalars().all())

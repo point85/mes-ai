@@ -8,9 +8,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy import false as sql_false, true as sql_true
 from starlette.concurrency import run_in_threadpool
 
 from mes.core.material.models import MaterialDefinition, MaterialLot
@@ -221,7 +222,7 @@ def _adapter(plugin_id: str) -> Any:
 async def _get_plan(session: AsyncSession, plan_id: UUID) -> SamplingPlan:
     result = await session.execute(
         select(SamplingPlan).options(selectinload(SamplingPlan.materials)).where(
-            SamplingPlan.id == plan_id, SamplingPlan.is_active.is_(True),
+            SamplingPlan.id == plan_id, SamplingPlan.is_active == sql_true(),
         ),
     )
     plan = result.scalar_one_or_none()
@@ -251,7 +252,7 @@ async def _materials(session: AsyncSession, ids: list[UUID]) -> list[MaterialDef
     if not unique_ids:
         return []
     result = await session.execute(select(MaterialDefinition).where(
-        MaterialDefinition.id.in_(unique_ids), MaterialDefinition.is_active.is_(True),
+        MaterialDefinition.id.in_(unique_ids), MaterialDefinition.is_active == sql_true(),
     ))
     materials = list(result.scalars().all())
     if len(materials) != len(unique_ids):
@@ -268,7 +269,7 @@ async def list_plans(
 ) -> dict[str, Any]:
     result = await session.execute(select(SamplingPlan).options(
         selectinload(SamplingPlan.materials),
-    ).where(SamplingPlan.is_active.is_(True)).order_by(SamplingPlan.name))
+    ).where(SamplingPlan.is_active == sql_true()).order_by(SamplingPlan.name))
     plans = [_serialize(plan) for plan in result.scalars().all()]
     return list_response(plans, limit=max(len(plans), 1))
 
@@ -337,7 +338,9 @@ async def supplier_quality_report(
     supplier = await SupplierService.get_supplier(session, supplier_id)
     counts = (await session.execute(select(
         func.count(func.distinct(SamplingInspection.lot_id)),
-        func.count(func.distinct(SamplingInspection.lot_id)).filter(SamplingInspection.lot_received.is_(True)),
+        func.count(func.distinct(case(
+            (SamplingInspection.lot_received == sql_true(), SamplingInspection.lot_id),
+        ))),
     ).where(SamplingInspection.supplier_id == supplier_id))).one()
     result = await session.execute(select(
         SamplingInspection.created_at,
@@ -349,7 +352,7 @@ async def supplier_quality_report(
         SamplingInspection.severity,
         SamplingInspection.design,
     ).where(
-        SamplingInspection.supplier_id == supplier_id, SamplingInspection.passed.is_(False),
+        SamplingInspection.supplier_id == supplier_id, SamplingInspection.passed == sql_false(),
     ).order_by(SamplingInspection.created_at, SamplingInspection.lot_number, SamplingInspection.id))
     failures = []
     for row in result:

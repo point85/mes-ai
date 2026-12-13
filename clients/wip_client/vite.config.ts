@@ -13,6 +13,7 @@ const WIP_TRACKING =
   (process.env.WIP_TRACKING ?? 'unit').toLowerCase() === 'lot' ? 'lot' : 'unit'
 
 export default defineConfig({
+  resolve: { dedupe: ['react', 'react-dom'] },
   define: {
     __MES_VERSION__: JSON.stringify(mesConfig.mesVersion),
     __MES_RELEASE_DATE__: JSON.stringify(mesConfig.releaseDate),

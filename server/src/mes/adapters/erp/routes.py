@@ -42,6 +42,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.responses import success_response, list_response
 from mes.framework.auth.dependencies import require_permission
@@ -719,7 +720,7 @@ async def update_simulator_material(
     result = await session.execute(
         select(MaterialDefinition).where(
             MaterialDefinition.code == code,
-            MaterialDefinition.is_active.is_(True),
+            MaterialDefinition.is_active == sql_true(),
         )
     )
     db_material = result.scalar_one_or_none()
@@ -769,7 +770,7 @@ async def delete_simulator_material(
     result = await session.execute(
         select(MaterialDefinition).where(
             MaterialDefinition.code == code,
-            MaterialDefinition.is_active.is_(True),
+            MaterialDefinition.is_active == sql_true(),
         )
     )
     db_material = result.scalar_one_or_none()

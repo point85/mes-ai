@@ -71,7 +71,7 @@ export async function createUser(body: {
 
 export async function updateUser(
   id: string,
-  body: { email?: string; full_name?: string; is_active?: boolean; password?: string },
+  body: { email?: string | null; full_name?: string | null; is_active?: boolean; password?: string },
 ): Promise<UserRead> {
   const { data } = await api.put<{ data: UserRead }>(`/auth/users/${id}`, body);
   return data.data;
@@ -98,6 +98,11 @@ export async function listRoles(): Promise<RoleRead[]> {
 
 export async function createRole(body: { name: string; description?: string }): Promise<RoleRead> {
   const { data } = await api.post<{ data: RoleRead }>("/auth/roles", body);
+  return data.data;
+}
+
+export async function updateRole(roleId: string, description: string | null): Promise<RoleRead> {
+  const { data } = await api.put<{ data: RoleRead }>(`/auth/roles/${roleId}`, { description });
   return data.data;
 }
 

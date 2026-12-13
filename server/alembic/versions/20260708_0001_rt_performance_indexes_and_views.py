@@ -338,8 +338,9 @@ def upgrade() -> None:
     # Aggregates active (queued or in_process) units and lots per equipment,
     # exposing queue_depth and max_queue_depth for dispatch capacity checks
     # and the dashboard line-status panel.
+    true_literal = str(sa.true().compile(dialect=op.get_context().dialect))
     op.execute(sa.text(
-        """
+        f"""
         CREATE VIEW v_active_wip_by_equipment AS
         SELECT
             e.id                                                      AS equipment_id,
@@ -353,7 +354,7 @@ def upgrade() -> None:
             SELECT current_equipment_id,
                    COUNT(*) AS unit_count
             FROM   units
-            WHERE  is_active = TRUE
+            WHERE  is_active = {true_literal}
               AND  status IN ('queued', 'in_process')
             GROUP  BY current_equipment_id
         ) u ON u.current_equipment_id = e.id
@@ -361,11 +362,11 @@ def upgrade() -> None:
             SELECT current_equipment_id,
                    COUNT(*) AS lot_count
             FROM   lots
-            WHERE  is_active = TRUE
+            WHERE  is_active = {true_literal}
               AND  status IN ('queued', 'in_process')
             GROUP  BY current_equipment_id
         ) l ON l.current_equipment_id = e.id
-        WHERE e.is_active = TRUE
+        WHERE e.is_active = {true_literal}
         """
     ))
 
@@ -396,9 +397,14 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # ── Views (drop first — they reference the tables) ──────────────
-    op.execute(sa.text("DROP VIEW IF EXISTS v_order_production_summary"))
-    op.execute(sa.text("DROP VIEW IF EXISTS v_active_wip_by_equipment"))
-    op.execute(sa.text("DROP VIEW IF EXISTS v_equipment_current_state"))
+    if op.get_context().dialect.name == "oracle":
+        op.execute(sa.text("DROP VIEW v_order_production_summary"))
+        op.execute(sa.text("DROP VIEW v_active_wip_by_equipment"))
+        op.execute(sa.text("DROP VIEW v_equipment_current_state"))
+    else:
+        op.execute(sa.text("DROP VIEW IF EXISTS v_order_production_summary"))
+        op.execute(sa.text("DROP VIEW IF EXISTS v_active_wip_by_equipment"))
+        op.execute(sa.text("DROP VIEW IF EXISTS v_equipment_current_state"))
 
     # ── Indexes (reverse creation order) ────────────────────────────
     op.drop_index("ix_data_points_lot_collected",                  table_name="data_points")

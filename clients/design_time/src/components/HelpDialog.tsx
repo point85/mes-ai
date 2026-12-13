@@ -17,6 +17,8 @@ export type HelpTopic =
   | "roles"
   | "plugins"
   | "settings"
+  | "export"
+  | "import"
   | "cpgDemo"
   | "electronicsDemo"
   | "pharmaDemo"
@@ -570,6 +572,10 @@ const HELP_CONTENT: Record<HelpTopic, { title: string; body: React.ReactNode }> 
           Enable at least one of these plugins before creating a plan.
         </p>
         <p>
+          Clone a plan to copy its configuration and material assignments under a new name.
+          The plan's plugin must be enabled.
+        </p>
+        <p>
           <strong>Characteristic</strong> says what is being inspected, and is required. Examples
           are "outer diameter" and "cosmetic surface blemishes".
         </p>
@@ -600,6 +606,62 @@ const HELP_CONTENT: Record<HelpTopic, { title: string; body: React.ReactNode }> 
         <p>
           A material can have zero or more suppliers, and a supplier can supply zero or more
           materials. A material may also designate one of its suppliers as the preferred supplier.
+        </p>
+      </div>
+    ),
+  },
+  export: {
+    title: "Export",
+    body: (
+      <div className="space-y-3 text-sm text-gray-700 leading-relaxed">
+        <p>
+          Export selected design-time objects to a ZIP archive of JSON files for
+          transfer to another MES AI database.
+        </p>
+        <h4 className="font-semibold text-gray-900 pt-1">How to Export</h4>
+        <ul className="list-disc list-inside space-y-1 text-gray-600">
+          <li>Choose all objects, a category, or individual objects in the selection tree.</li>
+          <li>Export the selection and save or download the ZIP archive.</li>
+          <li>
+            Site selections include their physical hierarchy; products include BOMs,
+            routes include steps, and reason codes include descendants.
+          </li>
+        </ul>
+        <p>
+          Select related objects as well as the objects that reference them.
+          This archive contains selected design-time data, not a complete database backup.
+          Only active suppliers, users, and roles are listed. User passwords are
+          never exported. Store the archive securely.
+        </p>
+      </div>
+    ),
+  },
+  import: {
+    title: "Import",
+    body: (
+      <div className="space-y-3 text-sm text-gray-700 leading-relaxed">
+        <p>
+          Import design-time objects from a ZIP archive created by MES AI Export
+          into the current database.
+        </p>
+        <h4 className="font-semibold text-gray-900 pt-1">How to Import</h4>
+        <ul className="list-disc list-inside space-y-1 text-gray-600">
+          <li>Choose the archive and review the objects and conflicts found.</li>
+          <li>Overwrite all conflicts, skip all conflicts, or decide for each one.</li>
+          <li>Wait for the import to finish, then review the counts and any errors.</li>
+        </ul>
+        <p>
+          Back up the target database first. An import can make partial changes even
+          when some objects fail. Include related objects in the archive and check
+          the imported relationships afterward.
+        </p>
+        <p>
+          New local users receive random passwords that an administrator must reset.
+          Existing passwords are unchanged; OIDC users must be provisioned by their
+          identity provider. Overwriting users replaces role assignments, and overwriting
+          custom roles replaces permissions. Built-in roles cannot be overwritten.
+          Sampling plans require their sampling plugins to be enabled. Restoring
+          ERP supplier identities requires ERP integration and material creation permissions.
         </p>
       </div>
     ),

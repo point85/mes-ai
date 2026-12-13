@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+case "$1" in
+    upgrade|remove|failed-upgrade)
+        if [ "$1" = failed-upgrade ] && [ "${2:-}" != 1.10.1 ]; then
+            echo "mes-ai-server: the previous package's upgrade script failed; refusing to bypass it." >&2
+            exit 1
+        fi
+        if [ -d /run/systemd/system ]; then
+            systemctl stop mes-ai.service
+        fi
+        systemctl disable --runtime mes-ai.service
+        systemctl disable mes-ai.service
+        ;;
+esac

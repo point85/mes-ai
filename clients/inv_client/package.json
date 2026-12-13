@@ -39,6 +39,7 @@
   },
   "overrides": {
     "form-data": "^4.0.6",
+    "glob": "^14.0.6",
     "minimatch": "^11.0.7",
     "react-router": "^8.5.1",
     "serialize-javascript": "^7.1.3",

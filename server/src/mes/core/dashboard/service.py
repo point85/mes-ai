@@ -17,6 +17,7 @@ from uuid import UUID
 from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy import true as sql_true
 
 from mes.core.operations.models import OperationsRequest
 from mes.core.performance.models import EquipmentStateLog, ProductionCounter, Reason
@@ -69,7 +70,7 @@ class DashboardService:
         """
         stmt = select(OperationsRequest)
         if not include_inactive:
-            stmt = stmt.where(OperationsRequest.is_active.is_(True))
+            stmt = stmt.where(OperationsRequest.is_active == sql_true())
         if created_within_hours is not None:
             cutoff = datetime.now(timezone.utc) - timedelta(hours=created_within_hours)
             stmt = stmt.where(OperationsRequest.created_at >= cutoff)
@@ -88,7 +89,7 @@ class DashboardService:
                     Unit.status,
                     func.count().label("cnt"),
                 )
-                .where(Unit.order_id == order.id, Unit.is_active.is_(True))
+                .where(Unit.order_id == order.id, Unit.is_active == sql_true())
                 .group_by(Unit.status)
             )
             unit_result = await session.execute(unit_stmt)
@@ -106,7 +107,7 @@ class DashboardService:
                     Lot.status,
                     func.coalesce(func.sum(Lot.quantity), 0).label("total_qty"),
                 )
-                .where(Lot.order_id == order.id, Lot.is_active.is_(True))
+                .where(Lot.order_id == order.id, Lot.is_active == sql_true())
                 .group_by(Lot.status)
             )
             lot_result = await session.execute(lot_stmt)
@@ -151,7 +152,7 @@ class DashboardService:
         - equipment: list of {equipment_id, name, state, dispatch_category,
           queue_depth, max_queue_depth}
         """
-        stmt = select(ProductionLine).where(ProductionLine.is_active.is_(True))
+        stmt = select(ProductionLine).where(ProductionLine.is_active == sql_true())
         if line_id:
             stmt = stmt.where(ProductionLine.id == line_id)
         stmt = stmt.options(
@@ -683,7 +684,7 @@ class DashboardService:
     async def list_alert_rules(session: AsyncSession) -> list[DashboardAlertRule]:
         result = await session.execute(
             select(DashboardAlertRule)
-            .where(DashboardAlertRule.is_active.is_(True))
+            .where(DashboardAlertRule.is_active == sql_true())
             .order_by(DashboardAlertRule.created_at.desc())
         )
         return list(result.scalars().all())

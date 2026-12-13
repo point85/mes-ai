@@ -1,0 +1,65 @@
+#!/bin/sh
+set -eu
+
+case "$1" in
+    install)
+        retained=no
+        marker=/etc/mes-ai/.mes-ai-managed
+        if [ -f "$marker" ] && [ ! -L "$marker" ]; then
+            if [ -L /etc/mes-ai ] || [ "$(stat -c %u /etc/mes-ai)" != 0 ] || \
+                [ "$(stat -c %a /etc/mes-ai)" != 750 ] || [ "$(stat -c %u "$marker")" != 0 ] || \
+                [ "$(stat -c %a "$marker")" != 600 ]; then
+                echo "mes-ai-server: retained configuration ownership is unsafe; refusing takeover." >&2
+                exit 1
+            fi
+            uid=$(id -u mes-ai) || {
+                echo "mes-ai-server: retained service account is missing." >&2
+                exit 1
+            }
+            group=$(getent group mes-ai) || {
+                echo "mes-ai-server: retained service group is missing." >&2
+                exit 1
+            }
+            gid=$(printf '%s\n' "$group" | cut -d: -f3)
+            if [ "$(cat "$marker")" != "$uid:$gid" ]; then
+                echo "mes-ai-server: retained service account or group has changed; refusing takeover." >&2
+                exit 1
+            fi
+            retained=yes
+        fi
+        if [ "$retained" = no ] && \
+            { getent passwd mes-ai >/dev/null || getent group mes-ai >/dev/null; }; then
+            echo "mes-ai-server: the mes-ai account or group already exists; refusing takeover." >&2
+            exit 1
+        fi
+        if [ "$retained" = no ]; then
+            for path in /etc/mes-ai /var/lib/mes-ai /var/log/mes-ai; do
+                if [ -e "$path" ] || [ -L "$path" ]; then
+                    echo "mes-ai-server: $path already exists; refusing takeover." >&2
+                    exit 1
+                fi
+            done
+        fi
+        for path in /opt/mes-ai \
+            /etc/systemd/system/mes-ai.service /run/systemd/system/mes-ai.service \
+            /usr/lib/systemd/system/mes-ai.service \
+            /etc/systemd/system/multi-user.target.wants/mes-ai.service \
+            /run/systemd/system/multi-user.target.wants/mes-ai.service \
+            /usr/lib/sysusers.d/mes-ai.conf /usr/lib/tmpfiles.d/mes-ai.conf; do
+            if [ -e "$path" ] || [ -L "$path" ]; then
+                echo "mes-ai-server: $path already exists; refusing takeover." >&2
+                exit 1
+            fi
+        done
+        if [ -d /run/systemd/system ]; then
+            state=$(systemctl show mes-ai.service --property=LoadState --value) || {
+                echo "mes-ai-server: cannot check for an existing service." >&2
+                exit 1
+            }
+            if [ "$state" != not-found ]; then
+                echo "mes-ai-server: a mes-ai service already exists; refusing takeover." >&2
+                exit 1
+            fi
+        fi
+        ;;
+esac

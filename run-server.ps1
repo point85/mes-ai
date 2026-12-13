@@ -3,9 +3,9 @@
     Start the MES AI server with a specified database backend.
 
 .DESCRIPTION
-    Sets the DATABASE_URL environment variable, activates the Python virtual
-    environment, runs Alembic migrations to the latest revision, then starts
-    the uvicorn web server.
+    Sets the database URL, activates the Python virtual environment, runs
+    Alembic migrations, then starts uvicorn without authentication. This is
+    for development only; the server listens on all network interfaces.
 
 .PARAMETER Database
     Required. Database engine: PostgreSQL | MSSQL | Oracle
@@ -86,6 +86,9 @@ function Show-Help {
 
 USAGE
   .\run-server.ps1 <Database> [DbName] [options]
+
+  Development only: authentication is disabled and the server listens on
+  all network interfaces.
 
 ARGUMENTS
   Database             (required)  Database engine (case-insensitive):
@@ -242,7 +245,6 @@ if (-not (Test-Path $serverDir)) {
 # Environment
 # ---------------------------------------------------------------------------
 $env:MES_DATABASE_URL = $connStr
-if (-not $env:MES_AUTH_MODE) { $env:MES_AUTH_MODE = "none" }
 $env:MES_LOG_FILE      = "mes_server_${UvicornPort}.log"
 
 # ---------------------------------------------------------------------------
@@ -339,13 +341,17 @@ Write-Host ""
 Write-Host "Starting MES server..."
 Write-Host "  Health  : http://localhost:${UvicornPort}/health"
 Write-Host "  API     : http://localhost:${UvicornPort}/api/v1/docs"
+Write-Warning "Authentication is disabled for development. The server listens on all network interfaces."
 Write-Host ""
 Write-Host "Press Ctrl+C to stop."
 Write-Host ""
 
 Push-Location $serverDir
+$previousAuthMode = [Environment]::GetEnvironmentVariable('MES_AUTH_MODE', 'Process')
 try {
+    $env:MES_AUTH_MODE = "none"
     uvicorn mes.main:app --reload --host 0.0.0.0 --port $UvicornPort --loop asyncio
 } finally {
+    [Environment]::SetEnvironmentVariable('MES_AUTH_MODE', $previousAuthMode, 'Process')
     Pop-Location
 }

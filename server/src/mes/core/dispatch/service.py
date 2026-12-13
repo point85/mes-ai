@@ -24,6 +24,7 @@ from uuid import UUID
 
 from sqlalchemy import func, select, exists
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.exceptions import NotFoundException
 from mes.framework.events import event_bus
@@ -156,7 +157,7 @@ class DispatchService:
         equip_req_result = await session.execute(
             select(SegmentEquipmentRequirement).where(
                 SegmentEquipmentRequirement.step_id == target_step.id,
-                SegmentEquipmentRequirement.is_active.is_(True),
+                SegmentEquipmentRequirement.is_active == sql_true(),
             )
         )
         equip_reqs = equip_req_result.scalars().all()
@@ -169,7 +170,7 @@ class DispatchService:
                 .join(WorkCell, Equipment.work_cell_id == WorkCell.id)
                 .where(
                     Equipment.id.in_(req_equip_ids),
-                    Equipment.is_active.is_(True),
+                    Equipment.is_active == sql_true(),
                 )
             )
             equip_result = await session.execute(equip_stmt)
@@ -182,7 +183,7 @@ class DispatchService:
                 .join(WorkCell, Equipment.work_cell_id == WorkCell.id)
                 .where(
                     Equipment.equipment_class_id == target_step.equipment_class_id,
-                    Equipment.is_active.is_(True),
+                    Equipment.is_active == sql_true(),
                 )
             )
             equip_result = await session.execute(equip_stmt)
@@ -596,7 +597,7 @@ class DispatchService:
         equip_req_result = await session.execute(
             select(SegmentEquipmentRequirement).where(
                 SegmentEquipmentRequirement.step_id == step_id,
-                SegmentEquipmentRequirement.is_active.is_(True),
+                SegmentEquipmentRequirement.is_active == sql_true(),
             )
         )
         equip_reqs = equip_req_result.scalars().all()
@@ -606,14 +607,14 @@ class DispatchService:
             equip_result = await session.execute(
                 select(Equipment).where(
                     Equipment.id.in_(req_equip_ids),
-                    Equipment.is_active.is_(True),
+                    Equipment.is_active == sql_true(),
                 ).order_by(Equipment.code)
             )
         elif step_obj.equipment_class_id is not None:
             equip_result = await session.execute(
                 select(Equipment).where(
                     Equipment.equipment_class_id == step_obj.equipment_class_id,
-                    Equipment.is_active.is_(True),
+                    Equipment.is_active == sql_true(),
                 ).order_by(Equipment.code)
             )
         else:

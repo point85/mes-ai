@@ -16,6 +16,7 @@ from uuid import UUID
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.exceptions import NotFoundException
 from mes.framework.api.pagination import PaginationParams, paginate_query
@@ -61,7 +62,7 @@ class ProductDefService:
         stmt = (
             select(ProductDefinition)
             .options(selectinload(ProductDefinition.uom_rel))
-            .where(ProductDefinition.is_active.is_(True))
+            .where(ProductDefinition.is_active == sql_true())
         )
         return await paginate_query(session, stmt, ProductDefinition, params)
 
@@ -73,7 +74,7 @@ class ProductDefService:
             .options(selectinload(ProductDefinition.uom_rel))
             .where(
                 ProductDefinition.id == product_id,
-                ProductDefinition.is_active.is_(True),
+                ProductDefinition.is_active == sql_true(),
             )
         )
         result = await session.execute(stmt)
@@ -89,7 +90,7 @@ class ProductDefService:
             select(ProductDefinition).where(
                 ProductDefinition.code == kwargs["code"],
                 ProductDefinition.version == kwargs.get("version", "1.0"),
-                ProductDefinition.is_active.is_(True),
+                ProductDefinition.is_active == sql_true(),
             )
         )
         if existing.scalar_one_or_none() is not None:
@@ -180,7 +181,7 @@ class ProductDefService:
         bom_rows = await session.execute(
             select(BillOfMaterial).where(
                 BillOfMaterial.product_id == source_id,
-                BillOfMaterial.is_active.is_(True),
+                BillOfMaterial.is_active == sql_true(),
             )
         )
         for src_bom in bom_rows.scalars().all():
@@ -196,7 +197,7 @@ class ProductDefService:
             item_rows = await session.execute(
                 select(BOMItem).where(
                     BOMItem.bom_id == src_bom.id,
-                    BOMItem.is_active.is_(True),
+                    BOMItem.is_active == sql_true(),
                 )
             )
             for src_item in item_rows.scalars().all():
@@ -219,8 +220,8 @@ class ProductDefService:
             )
             .where(
                 OperationsDefinitionProductAssignment.product_id == source_id,
-                OperationsDefinitionProductAssignment.is_active.is_(True),
-                OperationsDefinition.is_active.is_(True),
+                OperationsDefinitionProductAssignment.is_active == sql_true(),
+                OperationsDefinition.is_active == sql_true(),
             )
         )
         for src_route in route_rows.scalars().all():
@@ -244,7 +245,7 @@ class ProductDefService:
             step_rows = await session.execute(
                 select(ProcessSegment).where(
                     ProcessSegment.route_id == src_route.id,
-                    ProcessSegment.is_active.is_(True),
+                    ProcessSegment.is_active == sql_true(),
                 )
             )
             for src_step in step_rows.scalars().all():
@@ -266,7 +267,7 @@ class ProductDefService:
                 param_rows = await session.execute(
                     select(SegmentParameter).where(
                         SegmentParameter.step_id == src_step.id,
-                        SegmentParameter.is_active.is_(True),
+                        SegmentParameter.is_active == sql_true(),
                     )
                 )
                 for src_param in param_rows.scalars().all():
@@ -288,7 +289,7 @@ class ProductDefService:
                 in_rows = await session.execute(
                     select(ProcessSegmentInputDisposition).where(
                         ProcessSegmentInputDisposition.step_id == src_step.id,
-                        ProcessSegmentInputDisposition.is_active.is_(True),
+                        ProcessSegmentInputDisposition.is_active == sql_true(),
                     )
                 )
                 for r in in_rows.scalars().all():
@@ -300,7 +301,7 @@ class ProductDefService:
                 out_rows = await session.execute(
                     select(ProcessSegmentOutputDisposition).where(
                         ProcessSegmentOutputDisposition.step_id == src_step.id,
-                        ProcessSegmentOutputDisposition.is_active.is_(True),
+                        ProcessSegmentOutputDisposition.is_active == sql_true(),
                     )
                 )
                 for r in out_rows.scalars().all():
@@ -332,7 +333,7 @@ class ProductDefService:
         await ProductDefService.get_product(session, product_id)
         stmt = select(BillOfMaterial).where(
             BillOfMaterial.product_id == product_id,
-            BillOfMaterial.is_active.is_(True),
+            BillOfMaterial.is_active == sql_true(),
         )
         return await paginate_query(session, stmt, BillOfMaterial, params)
 
@@ -341,7 +342,7 @@ class ProductDefService:
         """Get a BOM by ID."""
         stmt = select(BillOfMaterial).where(
             BillOfMaterial.id == bom_id,
-            BillOfMaterial.is_active.is_(True),
+            BillOfMaterial.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         bom = result.scalar_one_or_none()
@@ -401,7 +402,7 @@ class ProductDefService:
             .options(selectinload(BOMItem.uom_rel))
             .where(
                 BOMItem.bom_id == bom_id,
-                BOMItem.is_active.is_(True),
+                BOMItem.is_active == sql_true(),
             )
         )
         return await paginate_query(session, stmt, BOMItem, params)
@@ -414,7 +415,7 @@ class ProductDefService:
         """Return BOM items linked to a specific route step."""
         stmt = (
             select(BOMItem)
-            .where(BOMItem.process_segment_id == step_id, BOMItem.is_active.is_(True))
+            .where(BOMItem.process_segment_id == step_id, BOMItem.is_active == sql_true())
             .order_by(BOMItem.position)
         )
         result = await session.execute(stmt)
@@ -441,7 +442,7 @@ class ProductDefService:
             .options(selectinload(BOMItem.uom_rel))
             .where(
                 BOMItem.id == item_id,
-                BOMItem.is_active.is_(True),
+                BOMItem.is_active == sql_true(),
             )
         )
         result = await session.execute(stmt)
@@ -492,8 +493,8 @@ class ProductDefService:
             )
             .where(
                 OperationsDefinitionProductAssignment.product_id == product_id,
-                OperationsDefinitionProductAssignment.is_active.is_(True),
-                OperationsDefinition.is_active.is_(True),
+                OperationsDefinitionProductAssignment.is_active == sql_true(),
+                OperationsDefinition.is_active == sql_true(),
             )
         )
         return await paginate_query(session, stmt, OperationsDefinition, params)
@@ -503,7 +504,7 @@ class ProductDefService:
         """Get a route by ID."""
         stmt = select(OperationsDefinition).where(
             OperationsDefinition.id == route_id,
-            OperationsDefinition.is_active.is_(True),
+            OperationsDefinition.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         route = result.scalar_one_or_none()
@@ -550,7 +551,7 @@ class ProductDefService:
         if kwargs.get("is_default"):
             assignment_stmt = select(OperationsDefinitionProductAssignment).where(
                 OperationsDefinitionProductAssignment.route_id == route.id,
-                OperationsDefinitionProductAssignment.is_active.is_(True),
+                OperationsDefinitionProductAssignment.is_active == sql_true(),
             )
             for a in (await session.execute(assignment_stmt)).scalars().all():
                 await ProductDefService._unset_default_route(session, a.product_id)
@@ -574,9 +575,9 @@ class ProductDefService:
             )
             .where(
                 OperationsDefinitionProductAssignment.product_id == product_id,
-                OperationsDefinitionProductAssignment.is_active.is_(True),
-                OperationsDefinition.is_default.is_(True),
-                OperationsDefinition.is_active.is_(True),
+                OperationsDefinitionProductAssignment.is_active == sql_true(),
+                OperationsDefinition.is_default == sql_true(),
+                OperationsDefinition.is_active == sql_true(),
             )
         )
         result = await session.execute(stmt)
@@ -591,7 +592,7 @@ class ProductDefService:
         """Get a route with its steps eagerly loaded."""
         stmt = (
             select(OperationsDefinition)
-            .where(OperationsDefinition.id == route_id, OperationsDefinition.is_active.is_(True))
+            .where(OperationsDefinition.id == route_id, OperationsDefinition.is_active == sql_true())
             .options(selectinload(OperationsDefinition.steps))
         )
         result = await session.execute(stmt)
@@ -617,7 +618,7 @@ class ProductDefService:
             select(ProcessSegment)
             .where(
                 ProcessSegment.route_id == route_id,
-                ProcessSegment.is_active.is_(True),
+                ProcessSegment.is_active == sql_true(),
             )
             .options(
                 selectinload(ProcessSegment.input_dispositions).selectinload(
@@ -635,7 +636,7 @@ class ProductDefService:
         """Get a route step by ID."""
         stmt = select(ProcessSegment).where(
             ProcessSegment.id == step_id,
-            ProcessSegment.is_active.is_(True),
+            ProcessSegment.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         step = result.scalar_one_or_none()
@@ -679,7 +680,7 @@ class ProductDefService:
         await ProductDefService.get_step(session, step_id)
         stmt = select(SegmentParameter).where(
             SegmentParameter.step_id == step_id,
-            SegmentParameter.is_active.is_(True),
+            SegmentParameter.is_active == sql_true(),
         )
         return await paginate_query(session, stmt, SegmentParameter, params)
 
@@ -703,7 +704,7 @@ class ProductDefService:
         """Get a step parameter by ID."""
         stmt = select(SegmentParameter).where(
             SegmentParameter.id == param_id,
-            SegmentParameter.is_active.is_(True),
+            SegmentParameter.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         param = result.scalar_one_or_none()
@@ -802,7 +803,7 @@ class ProductDefService:
             select(SegmentParameterValue)
             .where(
                 SegmentParameterValue.parameter_id == parameter_id,
-                SegmentParameterValue.is_active.is_(True),
+                SegmentParameterValue.is_active == sql_true(),
             )
             .order_by(SegmentParameterValue.created_at.desc())
             .limit(1)
@@ -871,7 +872,7 @@ class ProductDefService:
     ) -> tuple[Sequence[SegmentParameterValue], str | None, bool]:
         """Query recorded step-parameter values with optional filters."""
         stmt = select(SegmentParameterValue).where(
-            SegmentParameterValue.is_active.is_(True),
+            SegmentParameterValue.is_active == sql_true(),
         )
         if parameter_id is not None:
             stmt = stmt.where(SegmentParameterValue.parameter_id == parameter_id)
@@ -905,7 +906,7 @@ class ProductDefService:
             product_result = await session.execute(
                 select(ProductDefinition).where(
                     ProductDefinition.code == dto.product_code,
-                    ProductDefinition.is_active.is_(True),
+                    ProductDefinition.is_active == sql_true(),
                 )
             )
             product = product_result.scalar_one_or_none()
@@ -925,7 +926,7 @@ class ProductDefService:
                 )
                 .where(
                     OperationsDefinitionProductAssignment.product_id == product.id,
-                    OperationsDefinitionProductAssignment.is_active.is_(True),
+                    OperationsDefinitionProductAssignment.is_active == sql_true(),
                     OperationsDefinition.name == dto.name,
                     OperationsDefinition.version == dto.version,
                 )
@@ -942,8 +943,8 @@ class ProductDefService:
                     )
                     .where(
                         OperationsDefinitionProductAssignment.product_id == product.id,
-                        OperationsDefinitionProductAssignment.is_active.is_(True),
-                        OperationsDefinition.is_active.is_(True),
+                        OperationsDefinitionProductAssignment.is_active == sql_true(),
+                        OperationsDefinition.is_active == sql_true(),
                     )
                 )
                 is_first = existing_routes.scalar_one_or_none() is None
@@ -1023,7 +1024,7 @@ class ProductDefService:
         category: str | None = None,
     ) -> tuple[Sequence[Disposition], str | None, bool]:
         """List active dispositions, optionally filtered by category."""
-        stmt = select(Disposition).where(Disposition.is_active.is_(True))
+        stmt = select(Disposition).where(Disposition.is_active == sql_true())
         if category is not None:
             stmt = stmt.where(Disposition.category == category)
         return await paginate_query(session, stmt, Disposition, params)
@@ -1033,7 +1034,7 @@ class ProductDefService:
         """Get a disposition by ID."""
         stmt = select(Disposition).where(
             Disposition.id == disposition_id,
-            Disposition.is_active.is_(True),
+            Disposition.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         disposition = result.scalar_one_or_none()
@@ -1047,7 +1048,7 @@ class ProductDefService:
         existing = await session.execute(
             select(Disposition).where(
                 Disposition.code == kwargs["code"],
-                Disposition.is_active.is_(True),
+                Disposition.is_active == sql_true(),
             )
         )
         if existing.scalar_one_or_none() is not None:
@@ -1160,7 +1161,7 @@ class ProductDefService:
             select(ProcessSegment)
             .where(
                 ProcessSegment.id == step_id,
-                ProcessSegment.is_active.is_(True),
+                ProcessSegment.is_active == sql_true(),
             )
             .options(
                 selectinload(ProcessSegment.input_dispositions).selectinload(
@@ -1185,7 +1186,7 @@ class ProductDefService:
         params: PaginationParams,
     ) -> tuple[Sequence[OperationsDefinition], str | None, bool]:
         """List all active routes (not scoped to a product)."""
-        stmt = select(OperationsDefinition).where(OperationsDefinition.is_active.is_(True))
+        stmt = select(OperationsDefinition).where(OperationsDefinition.is_active == sql_true())
         return await paginate_query(session, stmt, OperationsDefinition, params)
 
     @staticmethod
@@ -1211,7 +1212,7 @@ class ProductDefService:
         await ProductDefService.get_route(session, route_id)
         stmt = select(OperationsDefinitionProductAssignment).where(
             OperationsDefinitionProductAssignment.route_id == route_id,
-            OperationsDefinitionProductAssignment.is_active.is_(True),
+            OperationsDefinitionProductAssignment.is_active == sql_true(),
         )
         return await paginate_query(session, stmt, OperationsDefinitionProductAssignment, params)
 
@@ -1254,7 +1255,7 @@ class ProductDefService:
         stmt = select(OperationsDefinitionProductAssignment).where(
             OperationsDefinitionProductAssignment.route_id == route_id,
             OperationsDefinitionProductAssignment.product_id == product_id,
-            OperationsDefinitionProductAssignment.is_active.is_(True),
+            OperationsDefinitionProductAssignment.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         assignment = result.scalar_one_or_none()
@@ -1301,7 +1302,7 @@ class ProductDefService:
         await ProductDefService.get_route(session, route_id)
         stmt = select(OperationsDefinitionMaterialAssignment).where(
             OperationsDefinitionMaterialAssignment.route_id == route_id,
-            OperationsDefinitionMaterialAssignment.is_active.is_(True),
+            OperationsDefinitionMaterialAssignment.is_active == sql_true(),
         )
         return await paginate_query(session, stmt, OperationsDefinitionMaterialAssignment, params)
 
@@ -1346,7 +1347,7 @@ class ProductDefService:
         stmt = select(OperationsDefinitionMaterialAssignment).where(
             OperationsDefinitionMaterialAssignment.route_id == route_id,
             OperationsDefinitionMaterialAssignment.material_id == material_id,
-            OperationsDefinitionMaterialAssignment.is_active.is_(True),
+            OperationsDefinitionMaterialAssignment.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         assignment = result.scalar_one_or_none()
@@ -1368,7 +1369,7 @@ class ProductDefService:
         """List active equipment requirements for a route step."""
         stmt = select(SegmentEquipmentRequirement).where(
             SegmentEquipmentRequirement.step_id == step_id,
-            SegmentEquipmentRequirement.is_active.is_(True),
+            SegmentEquipmentRequirement.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         return result.scalars().all()
@@ -1391,7 +1392,7 @@ class ProductDefService:
         """Update an equipment requirement."""
         stmt = select(SegmentEquipmentRequirement).where(
             SegmentEquipmentRequirement.id == requirement_id,
-            SegmentEquipmentRequirement.is_active.is_(True),
+            SegmentEquipmentRequirement.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         req = result.scalar_one_or_none()
@@ -1410,7 +1411,7 @@ class ProductDefService:
         """Soft-delete an equipment requirement."""
         stmt = select(SegmentEquipmentRequirement).where(
             SegmentEquipmentRequirement.id == requirement_id,
-            SegmentEquipmentRequirement.is_active.is_(True),
+            SegmentEquipmentRequirement.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         req = result.scalar_one_or_none()
@@ -1429,7 +1430,7 @@ class ProductDefService:
         """List active material requirements for a route step."""
         stmt = select(SegmentMaterialRequirement).where(
             SegmentMaterialRequirement.step_id == step_id,
-            SegmentMaterialRequirement.is_active.is_(True),
+            SegmentMaterialRequirement.is_active == sql_true(),
         ).order_by(SegmentMaterialRequirement.position)
         result = await session.execute(stmt)
         return result.scalars().all()
@@ -1455,7 +1456,7 @@ class ProductDefService:
         """Update a material requirement."""
         stmt = select(SegmentMaterialRequirement).where(
             SegmentMaterialRequirement.id == requirement_id,
-            SegmentMaterialRequirement.is_active.is_(True),
+            SegmentMaterialRequirement.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         req = result.scalar_one_or_none()
@@ -1475,7 +1476,7 @@ class ProductDefService:
         """Soft-delete a material requirement."""
         stmt = select(SegmentMaterialRequirement).where(
             SegmentMaterialRequirement.id == requirement_id,
-            SegmentMaterialRequirement.is_active.is_(True),
+            SegmentMaterialRequirement.is_active == sql_true(),
         )
         result = await session.execute(stmt)
         req = result.scalar_one_or_none()

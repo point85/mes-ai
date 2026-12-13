@@ -1,0 +1,24 @@
+[Unit]
+Description=MES AI server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=mes-ai
+Group=mes-ai
+UMask=0077
+StateDirectory=mes-ai
+StateDirectoryMode=0700
+LogsDirectory=mes-ai
+LogsDirectoryMode=0700
+Environment=MES_LOG_FILE=/var/log/mes-ai/mes-server.log
+Environment=MES_PLUGIN_USER_DIR=/var/lib/mes-ai/plugins
+ExecStartPre=/opt/mes-ai/mes-server/mes-server --config-dir /etc/mes-ai check-db
+ExecStart=/opt/mes-ai/mes-server/mes-server --config-dir /etc/mes-ai serve
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

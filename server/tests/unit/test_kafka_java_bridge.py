@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import py_compile
 import socket
 import subprocess
 import sys
@@ -95,6 +96,40 @@ _check_java_version   = _plugin_mod._check_java_version
 _resolve_java_exe     = _plugin_mod._resolve_java_exe
 
 from mes.framework.plugin.base import NativeSdkBridgePlugin, _check_port_available
+
+
+def test_loads_sourceless_stubs_with_relative_import(tmp_path, monkeypatch):
+    proto = tmp_path / "proto"
+    proto.mkdir()
+    for name, code in (
+        ("kafka_bridge_pb2", "value = 42\n"),
+        ("kafka_bridge_pb2_grpc", "from . import kafka_bridge_pb2\n"),
+    ):
+        source = proto / f"{name}.py"
+        source.write_text(code, encoding="utf-8")
+        py_compile.compile(str(source), cfile=str(source) + "c", doraise=True)
+        source.unlink()
+    for name in ("_kafka_bridge_proto", "_kafka_bridge_proto.kafka_bridge_pb2",
+                 "_kafka_bridge_proto.kafka_bridge_pb2_grpc"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.setattr(_plugin_mod, "__file__", str(tmp_path / "plugin.pyc"))
+    monkeypatch.setattr(_plugin_mod, "_pb2", None)
+    monkeypatch.setattr(_plugin_mod, "_pb2_grpc", None)
+
+    _plugin_mod._load_stubs()
+
+    assert _plugin_mod._pb2_grpc.kafka_bridge_pb2.value == 42
+
+
+def test_bridge_status_requires_both_source_or_compiled_stubs(tmp_path):
+    from mes.framework.plugin.routes import _kafka_stubs_exist
+
+    proto = tmp_path / "proto"
+    proto.mkdir()
+    (proto / "kafka_bridge_pb2.pyc").touch()
+    assert not _kafka_stubs_exist(tmp_path)
+    (proto / "kafka_bridge_pb2_grpc.pyc").touch()
+    assert _kafka_stubs_exist(tmp_path)
 
 
 # ---------------------------------------------------------------------------

@@ -30,6 +30,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import true as sql_true
 
 from mes.adapters.erp.inbound_queue import OrderProcessor, ProcessorResult
 from mes.core.product_def.models import (
@@ -62,7 +63,7 @@ async def _resolve_product(
     result = await session.execute(
         select(ProductDefinition).where(
             ProductDefinition.code == product_code,
-            ProductDefinition.is_active.is_(True),
+            ProductDefinition.is_active == sql_true(),
         )
     )
     product = result.scalar_one_or_none()
@@ -83,8 +84,8 @@ async def _resolve_route(
         )
         .where(
             OperationsDefinitionProductAssignment.product_id == product_id,
-            OperationsDefinitionProductAssignment.is_active.is_(True),
-            OperationsDefinition.is_active.is_(True),
+            OperationsDefinitionProductAssignment.is_active == sql_true(),
+            OperationsDefinition.is_active == sql_true(),
         )
         .order_by(OperationsDefinition.is_default.desc())
         .limit(1)
@@ -99,7 +100,7 @@ async def _find_existing_order(
     result = await session.execute(
         select(OperationsRequest).where(
             OperationsRequest.erp_reference == erp_reference,
-            OperationsRequest.is_active.is_(True),
+            OperationsRequest.is_active == sql_true(),
         )
     )
     return result.scalar_one_or_none()

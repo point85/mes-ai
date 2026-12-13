@@ -19,7 +19,6 @@ import type {
   UoM,
   EquipmentClassDetail,
   StorageLocation,
-  Material,
   Disposition,
   Product,
   BOM,
@@ -41,7 +40,11 @@ import type {
   WorkScheduleRead,
   DataDefinition,
   Reason,
+  Supplier,
 } from "../types";
+import type { RoleRead, UserRead } from "../api";
+import type { ExportedMaterial, ExportedSamplingPlan, SupplierReference } from "./exportUtils";
+import { formatApiError } from "../api/errors";
 import {
   fetchUoMs,
   createUoM,
@@ -54,7 +57,7 @@ import {
   fetchStorageLocations,
   createStorageLocation,
   updateStorageLocation,
-  fetchMaterials,
+  fetchAllMaterials,
   createMaterial,
   updateMaterial,
   fetchDispositions,
@@ -108,6 +111,22 @@ import {
   fetchReasons,
   createReason,
   updateReason,
+  fetchSupplierMaterialDirectory,
+  importSupplier,
+  createSupplier,
+  updateSupplier,
+  fetchSamplingPlans,
+  createSamplingPlan,
+  updateSamplingPlan,
+  listUsers,
+  createUser,
+  updateUser,
+  listRoles,
+  createRole,
+  updateRole,
+  updateRolePermissions,
+  assignRole,
+  removeRole,
 } from "../api";
 
 // ─── Export node shapes ───────────────────────────────────────────────────────
@@ -166,7 +185,11 @@ export interface ParsedZip {
   uom: UoM[];
   equipment_classes: EquipmentClassDetail[];
   storage_locations: StorageLocation[];
-  materials: Material[];
+  materials: ExportedMaterial[];
+  suppliers: Supplier[];
+  sampling_plans: ExportedSamplingPlan[];
+  roles: RoleRead[];
+  users: Pick<UserRead, "id" | "username" | "email" | "full_name" | "is_active" | "idp_issuer" | "roles">[];
   dispositions: Disposition[];
   sites: SiteExportNode[];
   products: ProductExportNode[];
@@ -217,6 +240,51 @@ function conflictKey(category: string, importedId: string): string {
   return `${category}::${importedId}`;
 }
 
+function supplierKey(supplier: SupplierReference): string {
+  return supplier.source_system === "local"
+    ? JSON.stringify(["local", supplier.name])
+    : JSON.stringify([supplier.source_system, supplier.external_id]);
+}
+
+function randomPassword(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function validateNewTransferObject(folder: string, value: unknown, path: string): void {
+  if (!["suppliers", "sampling_plans", "roles", "users"].includes(folder)) return;
+  function isRecord(item: unknown): item is Record<string, unknown> {
+    return typeof item === "object" && item !== null && !Array.isArray(item);
+  }
+  if (!isRecord(value)) {
+    throw new Error(`Invalid ${folder} record: ${path}`);
+  }
+  const record = value;
+  const stringField = (name: string) => typeof record[name] === "string" && record[name] !== "";
+  const stringArray = (name: string) => Array.isArray(record[name]) &&
+    record[name].every((item: unknown) => typeof item === "string" && item !== "");
+  const optionalString = (name: string) => record[name] === null || typeof record[name] === "string";
+  let valid = stringField("id");
+  if (folder === "suppliers") {
+    valid &&= stringField("name") && stringField("source_system") && stringField("external_id") &&
+      optionalString("description");
+  } else if (folder === "roles") {
+    valid &&= stringField("name") && optionalString("description") &&
+      typeof record.is_system === "boolean" && stringArray("permissions");
+  } else if (folder === "users") {
+    valid &&= stringField("username") && optionalString("email") && optionalString("full_name") &&
+      optionalString("idp_issuer") && typeof record.is_active === "boolean" && stringArray("roles");
+  } else {
+    valid &&= stringField("name") && stringField("characteristic") && stringField("plugin_id") &&
+      typeof record.parameters === "object" && record.parameters !== null &&
+      !Array.isArray(record.parameters) && stringArray("material_ids") && Array.isArray(record.material_refs) &&
+      record.material_refs.every((ref: unknown) => typeof ref === "object" && ref !== null &&
+        "id" in ref && typeof ref.id === "string" && ref.id !== "" &&
+        "code" in ref && typeof ref.code === "string" && ref.code !== "");
+  }
+  if (!valid) throw new Error(`Invalid ${folder} record: ${path}`);
+}
+
 // Normalise material_type values from older exports that used different names.
 const MATERIAL_TYPE_ALIASES: Record<string, string> = {
   semi_finished: "semi",
@@ -244,6 +312,10 @@ export async function parseZip(file: File): Promise<ParsedZip> {
     equipment_classes: [],
     storage_locations: [],
     materials: [],
+    suppliers: [],
+    sampling_plans: [],
+    roles: [],
+    users: [],
     dispositions: [],
     sites: [],
     products: [],
@@ -255,18 +327,26 @@ export async function parseZip(file: File): Promise<ParsedZip> {
 
   for (const [path, entry] of Object.entries(zip.files)) {
     if (entry.dir || !path.endsWith(".json")) continue;
+    const folder = path.split("/")[0];
     let json: AnyObj;
     try {
       json = JSON.parse(await entry.async("string")) as AnyObj;
     } catch {
+      if (["suppliers", "sampling_plans", "roles", "users"].includes(folder)) {
+        throw new Error(`Invalid JSON in ${path}`);
+      }
       continue; // skip malformed files — backwards compat
     }
-    const folder = path.split("/")[0];
+    validateNewTransferObject(folder, json, path);
     switch (folder) {
       case "uom":               result.uom.push(json as UoM); break;
       case "equipment_classes": result.equipment_classes.push(json as EquipmentClassDetail); break;
       case "storage_locations": result.storage_locations.push(json as StorageLocation); break;
-      case "materials":         result.materials.push(json as Material); break;
+      case "materials":         result.materials.push(json as ExportedMaterial); break;
+      case "suppliers":         result.suppliers.push(json as Supplier); break;
+      case "sampling_plans":    result.sampling_plans.push(json as ExportedSamplingPlan); break;
+      case "roles":             result.roles.push(json as RoleRead); break;
+      case "users":             result.users.push(json as ParsedZip["users"][number]); break;
       case "dispositions":      result.dispositions.push(json as Disposition); break;
       case "sites":             result.sites.push(json as SiteExportNode); break;
       case "products":          result.products.push(json as ProductExportNode); break;
@@ -285,6 +365,39 @@ export async function parseZip(file: File): Promise<ParsedZip> {
 export async function detectConflicts(parsed: ParsedZip): Promise<ConflictItem[]> {
   const out: ConflictItem[] = [];
 
+  if (parsed.suppliers.length) {
+    const suppliers = (await fetchSupplierMaterialDirectory()).suppliers;
+    const byKey = new Map(suppliers.map((supplier) => [supplierKey(supplier), supplier]));
+    for (const supplier of parsed.suppliers) {
+      const existing = byKey.get(supplierKey(supplier));
+      if (existing) out.push({ category: "Supplier", label: supplier.name, importedId: supplier.id, existingId: existing.id });
+    }
+  }
+  if (parsed.sampling_plans.length) {
+    const targetPlans = await fetchSamplingPlans();
+    for (const plan of parsed.sampling_plans) {
+      const matches = targetPlans.filter((target) => target.name === plan.name);
+      if (matches.length > 1 || (matches.length > 0 &&
+          parsed.sampling_plans.filter((source) => source.name === plan.name).length > 1)) {
+        throw new Error(`Sampling plan "${plan.name}" has ambiguous duplicate names; resolve them before importing.`);
+      }
+      if (matches.length) out.push({ category: "Sampling Plan", label: plan.name, importedId: plan.id, existingId: matches[0].id });
+    }
+  }
+  if (parsed.roles.length) {
+    const byName = new Map((await listRoles()).map((role) => [role.name, role]));
+    for (const role of parsed.roles) {
+      const existing = byName.get(role.name);
+      if (existing) out.push({ category: "Role", label: role.name, importedId: role.id, existingId: existing.id });
+    }
+  }
+  if (parsed.users.length) {
+    const byName = new Map((await listUsers()).map((user) => [user.username, user]));
+    for (const user of parsed.users) {
+      const existing = byName.get(user.username);
+      if (existing) out.push({ category: "User", label: user.username, importedId: user.id, existingId: existing.id });
+    }
+  }
   if (parsed.uom.length) {
     const bySymbol = new Map((await fetchUoMs()).data.map((u) => [u.symbol, u]));
     for (const u of parsed.uom) {
@@ -307,7 +420,7 @@ export async function detectConflicts(parsed: ParsedZip): Promise<ConflictItem[]
     }
   }
   if (parsed.materials.length) {
-    const byCode = new Map((await fetchMaterials()).data.map((m) => [m.code, m]));
+    const byCode = new Map((await fetchAllMaterials()).map((m) => [m.code, m]));
     for (const m of parsed.materials) {
       const ex = byCode.get(m.code);
       if (ex) out.push({ category: "Material", label: m.code, importedId: m.id, existingId: ex.id });
@@ -398,6 +511,122 @@ export async function runImport(
   function resolveId(oldId: string | null | undefined): string | null {
     if (!oldId) return null;
     return idMap.get(oldId) ?? null;
+  }
+
+  const suppliers = parsed.suppliers.length || parsed.materials.some((material) => material.supplier_refs !== undefined)
+    ? (await fetchSupplierMaterialDirectory()).suppliers : [];
+  const suppliersByKey = new Map(suppliers.map((supplier) => [supplierKey(supplier), supplier]));
+  for (const supplier of parsed.suppliers) {
+    onProgress(`Importing Supplier: ${supplier.name}…`);
+    try {
+      if (hasConflict("Supplier", supplier.id)) {
+        const existingId = idMap.get(supplier.id)!;
+        if (shouldOverwrite("Supplier", supplier.id)) {
+          await updateSupplier(existingId, { name: supplier.name, description: supplier.description });
+          res.updated++;
+        } else {
+          res.skipped++;
+        }
+      } else {
+        const created = supplier.source_system === "local"
+          ? await createSupplier({ name: supplier.name, description: supplier.description })
+          : await importSupplier({
+            name: supplier.name, description: supplier.description,
+            source_system: supplier.source_system, external_id: supplier.external_id,
+          });
+        idMap.set(supplier.id, created.id);
+        suppliersByKey.set(supplierKey(supplier), created);
+        res.created++;
+      }
+    } catch (e) {
+      res.errors.push(`Supplier "${supplier.name}": ${formatApiError(e)}`);
+    }
+  }
+  const rolesByName = new Map(
+    (parsed.roles.length || parsed.users.length ? await listRoles() : []).map((role) => [role.name, role]),
+  );
+  const failedRoles = new Set<string>();
+  for (const role of parsed.roles) {
+    onProgress(`Importing Role: ${role.name}…`);
+    try {
+      const existing = rolesByName.get(role.name);
+      if (hasConflict("Role", role.id)) {
+        if (!shouldOverwrite("Role", role.id)) {
+          res.skipped++;
+          continue;
+        }
+        if (!existing) throw new Error("The matching role is no longer available.");
+        if (existing.is_system || role.is_system) {
+          throw new Error("Built-in system roles cannot be overwritten; choose Skip.");
+        }
+        await updateRole(existing.id, role.description);
+        const desired = new Set(role.permissions);
+        const current = new Set(existing.permissions);
+        await updateRolePermissions(existing.id,
+          [...desired].filter((permission) => !current.has(permission)),
+          [...current].filter((permission) => !desired.has(permission)));
+        rolesByName.set(role.name, { ...existing, description: role.description, permissions: role.permissions });
+        res.updated++;
+      } else {
+        if (existing) throw new Error("The role appeared after conflict detection; restart the import.");
+        if (role.is_system) throw new Error("A missing system role cannot be recreated as a custom role.");
+        const created = await createRole({ name: role.name, description: role.description ?? undefined });
+        rolesByName.set(role.name, created);
+        if (role.permissions.length) await updateRolePermissions(created.id, role.permissions, []);
+        rolesByName.set(role.name, { ...created, permissions: role.permissions });
+        idMap.set(role.id, created.id);
+        res.created++;
+      }
+    } catch (e) {
+      failedRoles.add(role.name);
+      res.errors.push(`Role "${role.name}": ${formatApiError(e)}`);
+    }
+  }
+
+  const usersByName = new Map(
+    (parsed.users.length ? await listUsers() : []).map((user) => [user.username, user]),
+  );
+  for (const user of parsed.users) {
+    onProgress(`Importing User: ${user.username}…`);
+    try {
+      if (hasConflict("User", user.id) && !shouldOverwrite("User", user.id)) {
+        res.skipped++;
+        continue;
+      }
+      if (user.idp_issuer) throw new Error("OIDC users must be provisioned by their identity provider.");
+      const desiredRoles = new Set(user.roles);
+      for (const name of desiredRoles) {
+        if (failedRoles.has(name)) throw new Error(`Role "${name}" failed to import.`);
+        if (!rolesByName.has(name)) throw new Error(`Role "${name}" was not found in the target database.`);
+      }
+      const existing = usersByName.get(user.username);
+      if (existing && !hasConflict("User", user.id)) {
+        throw new Error("The user appeared after conflict detection; restart the import.");
+      }
+      if (!existing && hasConflict("User", user.id)) throw new Error("The matching user is no longer available.");
+      if (existing?.idp_issuer) throw new Error("Cannot overwrite an OIDC user with a local user.");
+      if (!user.is_active) throw new Error("Inactive users cannot be imported through the user API.");
+      const saved = existing
+        ? await updateUser(existing.id, { email: user.email, full_name: user.full_name })
+        : await createUser({
+          username: user.username, email: user.email ?? undefined,
+          full_name: user.full_name ?? undefined, password: randomPassword(),
+        });
+      const currentRoles = new Set(existing?.roles ?? []);
+      for (const name of desiredRoles) {
+        if (!currentRoles.has(name)) await assignRole(saved.id, rolesByName.get(name)!.id);
+      }
+      for (const name of currentRoles) {
+        if (!desiredRoles.has(name)) {
+          const role = rolesByName.get(name);
+          if (!role) throw new Error(`Existing role "${name}" was not found in the target database.`);
+          await removeRole(saved.id, role.id);
+        }
+      }
+      if (existing) res.updated++; else res.created++;
+    } catch (e) {
+      res.errors.push(`User "${user.username}": ${formatApiError(e)}`);
+    }
   }
 
   // ── UoMs ────────────────────────────────────────────────────────────────
@@ -586,26 +815,45 @@ export async function runImport(
   }
 
   // ── Materials ─────────────────────────────────────────────────────────────
-  let matByCode = new Map((await fetchMaterials()).data.map((m) => [m.code, m]));
+  let matByCode = new Map((await fetchAllMaterials()).map((m) => [m.code, m]));
 
   for (const m of parsed.materials) {
     onProgress(`Importing Material: ${m.code}…`);
     try {
+      if (hasConflict("Material", m.id) && !shouldOverwrite("Material", m.id)) {
+        res.skipped++;
+        continue;
+      }
       const uomId = resolveUomId(sn(m.uom_symbol), sn(m.uom_id));
-      if (hasConflict("Material", m.id)) {
-        if (shouldOverwrite("Material", m.id)) {
-          await updateMaterial(idMap.get(m.id)!, {
-            name: s(m.name),
-            description: sn(m.description),
-            material_type: normaliseMaterialType(s(m.material_type, "raw")),
-            uom_id: uomId ?? undefined,
-            shelf_life_days: m.shelf_life_days != null ? n(m.shelf_life_days) : null,
-            ...(m.tracking != null ? { tracking: m.tracking === "unit" ? "unit" as const : "lot" as const } : {}),
-          });
-          res.updated++;
-        } else {
-          res.skipped++;
+      const supplierFields = m.supplier_refs === undefined ? {} : (() => {
+        if (!Array.isArray(m.supplier_refs) || !Array.isArray(m.supplier_ids)) {
+          throw new Error("Supplier references are invalid.");
         }
+        const refs = new Map(m.supplier_refs.map((reference) => [reference.id, reference]));
+        const mapped = new Map<string, string>();
+        for (const id of m.supplier_ids) {
+          const reference = refs.get(id);
+          if (!reference) throw new Error(`Supplier reference ${id} is missing.`);
+          const target = suppliersByKey.get(supplierKey(reference));
+          if (!target) throw new Error(`Supplier "${reference.name}" is missing from the target database.`);
+          mapped.set(id, target.id);
+        }
+        const preferred = m.preferred_supplier_id ? mapped.get(m.preferred_supplier_id) : null;
+        if (m.preferred_supplier_id && !preferred) throw new Error("Preferred supplier is not in the supplier list.");
+        return { supplier_ids: [...mapped.values()], preferred_supplier_id: preferred ?? null };
+      })();
+      if (hasConflict("Material", m.id)) {
+        await updateMaterial(idMap.get(m.id)!, {
+          name: s(m.name),
+          description: sn(m.description),
+          material_type: normaliseMaterialType(s(m.material_type, "raw")),
+          uom_id: uomId ?? undefined,
+          shelf_life_days: m.shelf_life_days != null ? n(m.shelf_life_days) : null,
+          ...(m.sampling_unit_size !== undefined ? { sampling_unit_size: m.sampling_unit_size } : {}),
+          ...supplierFields,
+          ...(m.tracking != null ? { tracking: m.tracking === "unit" ? "unit" as const : "lot" as const } : {}),
+        });
+        res.updated++;
       } else {
         // uom_id is required; fall back to first available UoM if unresolvable
         const fallbackUomId = uomId ?? [...uomBySymbol.values()][0]?.id ?? "";
@@ -616,6 +864,8 @@ export async function runImport(
           material_type: normaliseMaterialType(s(m.material_type, "raw")),
           uom_id: fallbackUomId,
           shelf_life_days: m.shelf_life_days != null ? n(m.shelf_life_days) : null,
+          ...(m.sampling_unit_size !== undefined ? { sampling_unit_size: m.sampling_unit_size } : {}),
+          ...supplierFields,
           tracking: m.tracking === "unit" ? "unit" : "lot",
         });
         idMap.set(m.id, created.id);
@@ -626,7 +876,50 @@ export async function runImport(
     }
   }
 
-  matByCode = new Map((await fetchMaterials()).data.map((m) => [m.code, m]));
+  matByCode = new Map((await fetchAllMaterials()).map((m) => [m.code, m]));
+
+  if (parsed.sampling_plans.length) {
+    const materialsByCode = new Map((await fetchAllMaterials()).map((material) => [material.code, material]));
+    const targetPlans = await fetchSamplingPlans();
+    const plansById = new Map(targetPlans.map((plan) => [plan.id, plan]));
+    for (const plan of parsed.sampling_plans) {
+      onProgress(`Importing Sampling Plan: ${plan.name}…`);
+      try {
+        if (hasConflict("Sampling Plan", plan.id) && !shouldOverwrite("Sampling Plan", plan.id)) {
+          res.skipped++;
+          continue;
+        }
+        if (!Array.isArray(plan.material_refs) || !Array.isArray(plan.material_ids)) {
+          throw new Error("Material references are missing or invalid.");
+        }
+        const references = new Map(plan.material_refs.map((reference) => [reference.id, reference.code]));
+        const materialIds = plan.material_ids.map((id) => {
+          const code = references.get(id);
+          if (!code) throw new Error(`Material reference ${id} is missing.`);
+          const target = materialsByCode.get(code);
+          if (!target) throw new Error(`Material "${code}" is missing from the target database.`);
+          return target.id;
+        });
+        const { id, material_refs, ...values } = plan;
+        void material_refs;
+        const body = { ...values, material_ids: materialIds };
+        const existing = plansById.get(idMap.get(id) ?? "");
+        if (hasConflict("Sampling Plan", id)) {
+          if (!existing) throw new Error("The matching sampling plan is no longer available.");
+          await updateSamplingPlan(existing.id, body);
+          res.updated++;
+        } else {
+          if (targetPlans.some((target) => target.name === plan.name)) {
+            throw new Error("The sampling plan appeared after conflict detection; restart the import.");
+          }
+          await createSamplingPlan(body);
+          res.created++;
+        }
+      } catch (e) {
+        res.errors.push(`Sampling Plan "${plan.name}": ${formatApiError(e)}`);
+      }
+    }
+  }
 
   function resolveMatId(code: string | null | undefined, oldId: string | null | undefined): string | null {
     if (code && matByCode.has(code)) return matByCode.get(code)!.id;

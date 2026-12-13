@@ -29,6 +29,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.pagination import PaginationParams, get_pagination_params
 from mes.framework.api.exceptions import ValidationException
@@ -48,6 +49,7 @@ from .schemas import (
     MaterialRead,
     MaterialUpdate,
     SupplierCreate,
+    SupplierImport,
     SupplierRead,
     SupplierUpdate,
 )
@@ -89,13 +91,13 @@ async def supplier_material_directory(
     """Return all active suppliers and their active material associations."""
     suppliers = (await session.execute(
         select(Supplier).options(noload(Supplier.materials))
-        .where(Supplier.is_active.is_(True)).order_by(Supplier.name, Supplier.id),
+        .where(Supplier.is_active == sql_true()).order_by(Supplier.name, Supplier.id),
     )).scalars().all()
     associations = await session.execute(
         select(MaterialDefinition.id, MaterialDefinition.name, MaterialDefinition.code, Supplier.id)
         .join(material_suppliers, material_suppliers.c.material_id == MaterialDefinition.id)
         .join(Supplier, Supplier.id == material_suppliers.c.supplier_id)
-        .where(MaterialDefinition.is_active.is_(True), Supplier.is_active.is_(True))
+        .where(MaterialDefinition.is_active == sql_true(), Supplier.is_active == sql_true())
         .order_by(MaterialDefinition.name, MaterialDefinition.code, Supplier.name, Supplier.id),
     )
     materials: dict[UUID, dict[str, Any]] = {}
@@ -117,6 +119,21 @@ async def create_supplier(
 ):
     """Create a local supplier."""
     supplier = await supplier_svc.create_supplier(session, **body.model_dump())
+    await session.commit()
+    return success_response(SupplierRead.model_validate(supplier).model_dump())
+
+
+@router.post("/suppliers/import", status_code=201)
+async def import_supplier(
+    body: SupplierImport,
+    session: AsyncSession = Depends(get_db_session),
+    _user: User = Depends(require_permission("material.create")),
+    _erp_user: User = Depends(require_permission("erp.integration")),
+):
+    """Create an imported supplier, retaining its ERP identity when applicable."""
+    if body.source_system == "local":
+        raise ValidationException(message="Use the local supplier endpoint for local suppliers")
+    supplier = await supplier_svc.import_supplier(session, **body.model_dump())
     await session.commit()
     return success_response(SupplierRead.model_validate(supplier).model_dump())
 

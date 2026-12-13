@@ -81,6 +81,7 @@ The server is intentionally modular. Core services implement business rules, rou
 ## Vite Applications
 
 MES AI uses multiple Vite applications so each workflow can evolve with minimal cross-coupling.
+See [production client assets](clients/README.md) for building and hosting the static sites.
 
 ### Design-Time Client
 
@@ -167,12 +168,10 @@ The implementation was built iteratively: expected MES capabilities were researc
 AI-assisted testing was part of that process from the beginning. The project includes broad server-side unit test coverage along with end-to-end SQA coverage for key design-time and runtime workflows. The aim is not to claim that AI replaces engineering judgment, but to show that AI can materially improve the speed and reach of implementation, testing, and customization work.
 
 ## What's New
-Changes in version 1.10.0:
-- Implemented authentication for all clients of the MES server
-- Implemented three attribute and variable sampling plan plugins
-- Implemented Incoming Quality Assurance (IQA) for received inventory materials
-- Implemented quarantine for failed lot IQA inspections
-- Implemented material suppliers and a quality report from IQA inspections
+Changes in version 1.10.1:
+- Implemented supplier and sampling plan save as/clone
+- Implemented a Windows service and Ubuntu systemd installer for the MES server
+- Fixed issue with Oracle database schema creation and migration
 - Fixed Dependabot vulnerabilities
 
 Please send any comments or suggestions to point85.apps@gmail.com.

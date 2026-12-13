@@ -24,6 +24,7 @@ import jwt
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy import true as sql_true
 
 from mes.config import settings
 
@@ -197,7 +198,7 @@ class AuthService:
         """Fetch a user by username with roles and permissions eagerly loaded."""
         stmt = (
             select(User)
-            .where(User.username == username, User.is_active.is_(True))
+            .where(User.username == username, User.is_active == sql_true())
             .options(
                 selectinload(User.user_roles)
                 .selectinload(UserRole.role)
@@ -212,7 +213,7 @@ class AuthService:
         """Fetch a user by ID with roles and permissions eagerly loaded."""
         stmt = (
             select(User)
-            .where(User.id == user_id, User.is_active.is_(True))
+            .where(User.id == user_id, User.is_active == sql_true())
             .options(
                 selectinload(User.user_roles)
                 .selectinload(UserRole.role)

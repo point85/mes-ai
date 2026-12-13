@@ -5,6 +5,85 @@ import os
 from playwright.sync_api import Route, expect, sync_playwright
 
 
+def test_clone_sampling_plans() -> None:
+    common = {
+        "description": "Original description", "characteristic": "Thickness", "severity": "Major",
+        "material_ids": ["m1", "m2"], "sampling_unit_size": 0.125,
+    }
+    originals = [
+        {"id": "p1", "name": "Attribute", **common, "plugin_id": "sampling-z14",
+         "parameters": {"aql": 0.0123456789, "alpha": 0.05, "limiting_quality": 0.1, "beta": 0.1},
+         "limit_direction": None, "specification_limit": None},
+        {"id": "p2", "name": "Two-sided", **common, "plugin_id": "sampling-z19",
+         "parameters": {"aql": 0.01, "sample_size": 30, "lower_limit": 0, "upper_limit": 42.5, "max_nonconforming": 0.03456789},
+         "limit_direction": "both", "specification_limit": None},
+        {"id": "p3", "name": "Manual", **common, "plugin_id": "sampling-z19",
+         "parameters": {"method": "manual-m", "aql": 0.01, "sample_size": 15, "max_nonconforming": 0.05},
+         "limit_direction": "lower", "specification_limit": 0},
+        {"id": "p4", "name": "Squeglia", **common, "plugin_id": "sampling-squeglia",
+         "parameters": {"limiting_quality": 0.1, "beta": 0.1},
+         "limit_direction": None, "specification_limit": None},
+    ]
+    plans = originals.copy()
+    requests = []
+    plugins = [
+        {"id": "sampling-z14", "is_running": True},
+        {"id": "sampling-z19", "is_running": False},
+        {"id": "sampling-squeglia", "is_running": True},
+    ]
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+
+        def mock(route: Route) -> None:
+            path = route.request.url.split("?")[0]
+            pagination = {"pagination": {"has_more": False, "cursor": None}}
+            if path.endswith("/plugins"):
+                route.fulfill(json={"data": plugins})
+            elif path.endswith("/sampling-plans") and route.request.method == "POST":
+                body = route.request.post_data_json
+                requests.append(body)
+                if body["name"] == "Attribute":
+                    route.fulfill(status=422, json={"error": {"message": "Material is no longer available"}})
+                else:
+                    clone = {"id": f"clone-{len(requests)}", **body}
+                    plans.append(clone)
+                    route.fulfill(status=201, json={"data": clone})
+            elif path.endswith("/sampling-plans"):
+                route.fulfill(json={"data": plans, "meta": pagination})
+            else:
+                route.fulfill(json={"data": [], "meta": pagination})
+
+        page.route("**/health", lambda route: route.fulfill(json={"auth_mode": "none"}))
+        page.route("**/api/v1/**", mock)
+        url = f"{os.environ.get('DT_CLIENT_URL', 'http://127.0.0.1:5173')}/sampling-plans"
+        page.goto(url)
+        expect(page.get_by_role("button", name="Clone sampling plan Two-sided")).to_be_disabled(timeout=15000)
+        plugins[1]["is_running"] = True
+        page.goto(url)
+
+        for original in originals:
+            page.get_by_role("button", name=f"Clone sampling plan {original['name']}").click()
+            form = page.locator("form").filter(has=page.get_by_role("button", name="Clone", exact=True))
+            name = form.locator("input")
+            expect(name).to_have_value(original["name"])
+            if original["id"] == "p1":
+                form.get_by_role("button", name="Cancel").click()
+                assert requests == []
+                page.get_by_role("button", name="Clone sampling plan Attribute").click()
+                form.get_by_role("button", name="Clone", exact=True).click()
+                expect(form.get_by_text("Material is no longer available")).to_be_visible()
+            name.fill(f"  {original['name']} copy  ")
+            form.get_by_role("button", name="Clone", exact=True).click()
+            expect(page.get_by_role("heading", name=f"Clone Sampling Plan — {original['name']}")).to_have_count(0)
+            expect(page.get_by_role("row").filter(has_text=f"{original['name']} copy")).to_be_visible()
+            assert requests[-1] == {
+                **{key: value for key, value in original.items() if key != "id"},
+                "name": f"{original['name']} copy",
+            }
+        browser.close()
+
+
 def test_new_plan_requires_a_running_sampling_plugin() -> None:
     plugins: list[dict] = []
     plugin_error = False

@@ -15,6 +15,7 @@ from uuid import UUID
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.exceptions import ConflictException, NotFoundException, ValidationException
 from mes.framework.api.pagination import PaginationParams, paginate_query
@@ -90,7 +91,7 @@ class MaterialService:
                 selectinload(MaterialDefinition.suppliers),
                 selectinload(MaterialDefinition.preferred_supplier_rel),
             )
-            .where(MaterialDefinition.is_active.is_(True))
+            .where(MaterialDefinition.is_active == sql_true())
         )
         if material_type is not None:
             stmt = stmt.where(MaterialDefinition.material_type == material_type)
@@ -110,7 +111,7 @@ class MaterialService:
             )
             .where(
                 MaterialDefinition.id == material_id,
-                MaterialDefinition.is_active.is_(True),
+                MaterialDefinition.is_active == sql_true(),
             )
         )
         result = await session.execute(stmt)
@@ -185,9 +186,9 @@ class MaterialService:
                 .join(MaterialDefinition, MaterialDefinition.id == sampling_plan_materials.c.material_id)
                 .where(
                     SamplingPlan.id.in_(assigned_plan_ids),
-                    SamplingPlan.is_active.is_(True),
+                    SamplingPlan.is_active == sql_true(),
                     MaterialDefinition.id != material_id,
-                    MaterialDefinition.is_active.is_(True),
+                    MaterialDefinition.is_active == sql_true(),
                     MaterialDefinition.uom_id != new_uom_id,
                 )
                 .limit(1)
@@ -259,7 +260,7 @@ class MaterialService:
         result = await session.execute(
             select(Supplier).where(
                 Supplier.id.in_(unique_ids),
-                Supplier.is_active.is_(True),
+                Supplier.is_active == sql_true(),
             )
         )
         suppliers_by_id = {supplier.id: supplier for supplier in result.scalars()}
@@ -301,7 +302,7 @@ class MaterialLotService:
         stmt = (
             select(MaterialLot)
             .options(selectinload(MaterialLot.supplier_rel))
-            .where(MaterialLot.is_active.is_(True))
+            .where(MaterialLot.is_active == sql_true())
         )
         if lot_number is not None:
             stmt = stmt.where(MaterialLot.lot_number == lot_number)
@@ -325,7 +326,7 @@ class MaterialLotService:
         """Get a material lot by ID. Raises NotFoundException if missing."""
         stmt = select(MaterialLot).where(
             MaterialLot.id == lot_id,
-            MaterialLot.is_active.is_(True),
+            MaterialLot.is_active == sql_true(),
         ).options(selectinload(MaterialLot.supplier_rel))
         result = await session.execute(stmt)
         lot = result.scalar_one_or_none()
@@ -338,7 +339,7 @@ class MaterialLotService:
     @staticmethod
     async def lock_lot(session: AsyncSession, lot_id: UUID) -> MaterialLot:
         statement = select(MaterialLot).where(
-            MaterialLot.id == lot_id, MaterialLot.is_active.is_(True),
+            MaterialLot.id == lot_id, MaterialLot.is_active == sql_true(),
         )
         if session.get_bind().dialect.name == "mssql":
             statement = statement.with_hint(MaterialLot, "WITH (UPDLOCK, ROWLOCK)", dialect_name="mssql")
@@ -639,7 +640,7 @@ class MaterialLotService:
             .join(StorageLocation, StorageLocation.id == InventoryBalance.location_id)
             .where(
                 InventoryBalance.material_lot_id == lot_id,
-                InventoryBalance.is_active.is_(True),
+                InventoryBalance.is_active == sql_true(),
                 InventoryBalance.quantity_on_hand > 0,
             )
         )).all()
@@ -690,7 +691,7 @@ class SupplierService:
         session: AsyncSession,
         params: PaginationParams,
     ) -> tuple[Sequence[Supplier], str | None, bool]:
-        stmt = select(Supplier).where(Supplier.is_active.is_(True)).order_by(Supplier.name)
+        stmt = select(Supplier).where(Supplier.is_active == sql_true()).order_by(Supplier.name)
         return await paginate_query(session, stmt, Supplier, params)
 
     @staticmethod
@@ -698,7 +699,7 @@ class SupplierService:
         result = await session.execute(
             select(Supplier).where(
                 Supplier.id == supplier_id,
-                Supplier.is_active.is_(True),
+                Supplier.is_active == sql_true(),
             )
         )
         supplier = result.scalar_one_or_none()
@@ -713,6 +714,21 @@ class SupplierService:
         if supplier is not None:
             raise ConflictException(message=f"Supplier '{name}' already exists")
         supplier = Supplier(name=name, description=kwargs.get("description"))
+        session.add(supplier)
+        await session.flush()
+        return supplier
+
+    @staticmethod
+    async def import_supplier(session: AsyncSession, **kwargs: Any) -> Supplier:
+        if kwargs["source_system"] == "local":
+            return await SupplierService.create_supplier(session, **kwargs)
+        existing = await session.execute(select(Supplier).where(
+            Supplier.source_system == kwargs["source_system"],
+            Supplier.external_id == kwargs["external_id"],
+        ))
+        if existing.scalar_one_or_none() is not None:
+            raise ConflictException(message="Supplier source identity already exists")
+        supplier = Supplier(**kwargs)
         session.add(supplier)
         await session.flush()
         return supplier
@@ -767,7 +783,7 @@ class SupplierService:
             select(Supplier).where(
                 Supplier.name == name,
                 Supplier.source_system == "local",
-                Supplier.is_active.is_(True),
+                Supplier.is_active == sql_true(),
             )
         )
         return result.scalar_one_or_none()

@@ -26,6 +26,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.exceptions import NotFoundException
 from mes.framework.api.pagination import PaginationParams, paginate_query
@@ -56,7 +57,7 @@ class UoMService:
         """List active units, optionally filtered by type, with pagination."""
         stmt = (
             select(UnitOfMeasure)
-            .where(UnitOfMeasure.is_active.is_(True))
+            .where(UnitOfMeasure.is_active == sql_true())
             .options(
                 selectinload(UnitOfMeasure.left_uom),
                 selectinload(UnitOfMeasure.right_uom),
@@ -73,7 +74,7 @@ class UoMService:
             select(UnitOfMeasure)
             .where(
                 UnitOfMeasure.id == uom_id,
-                UnitOfMeasure.is_active.is_(True),
+                UnitOfMeasure.is_active == sql_true(),
             )
             .options(
                 selectinload(UnitOfMeasure.left_uom),
@@ -93,7 +94,7 @@ class UoMService:
             select(UnitOfMeasure)
             .where(
                 UnitOfMeasure.symbol == symbol,
-                UnitOfMeasure.is_active.is_(True),
+                UnitOfMeasure.is_active == sql_true(),
             )
             .options(
                 selectinload(UnitOfMeasure.left_uom),

@@ -16,7 +16,7 @@
  */
 
 import JSZip from "jszip";
-import type { Reason } from "../types";
+import type { Material, Reason, Supplier } from "../types";
 import {
   fetchSite,
   fetchAreas,
@@ -43,7 +43,16 @@ import {
   fetchWorkSchedule,
   fetchDataDefinition,
   fetchReasons,
+  fetchSupplierMaterialDirectory,
+  fetchSamplingPlans,
+  listUsers,
+  listRoles,
 } from "../api";
+import type { SamplingPlan } from "../api";
+
+export type SupplierReference = Pick<Supplier, "id" | "name" | "source_system" | "external_id">;
+export type ExportedMaterial = Material & { supplier_refs?: SupplierReference[] };
+export type ExportedSamplingPlan = SamplingPlan & { material_refs: { id: string; code: string }[] };
 
 export interface ExportSelection {
   sites: string[];
@@ -53,6 +62,10 @@ export interface ExportSelection {
   routes: string[];
   dispositions: string[];
   materials: string[];
+  suppliers: string[];
+  sampling_plans: string[];
+  users: string[];
+  roles: string[];
   uom: string[];
   work_schedules: string[];
   data_definitions: string[];
@@ -64,6 +77,15 @@ function sanitize(name: string): string {
     .replace(/[/\\:*?"<>|]/g, "_")
     .replace(/\s+/g, "_")
     .slice(0, 100);
+}
+
+function selectedItems<T extends { id: string }>(items: T[], selected: string[], category: string): T[] {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  return selected.map((id) => {
+    const item = byId.get(id);
+    if (!item) throw new Error(`Selected ${category} no longer exists: ${id}`);
+    return item;
+  });
 }
 
 // ─── Reason subtree builder ─────────────────────────────────────────────────
@@ -87,6 +109,8 @@ export async function buildExportZip(
   onProgress?: (msg: string) => void,
 ): Promise<Blob> {
   const zip = new JSZip();
+  const supplierDirectory = selection.suppliers.length || selection.materials.length
+    ? await fetchSupplierMaterialDirectory() : null;
 
   // ── Sites (full hierarchy) ──────────────────────────────────────────
   if (selection.sites.length > 0) {
@@ -235,10 +259,55 @@ export async function buildExportZip(
     for (const matId of selection.materials) {
       const mat = await fetchMaterial(matId);
       onProgress?.(`Exporting material ${mat.code}…`);
+      const byId = new Map((supplierDirectory?.suppliers ?? []).map((s) => [s.id, s]));
+      const supplierRefs = (mat.supplier_ids ?? []).map((id) => {
+        const supplier = byId.get(id);
+        if (!supplier) throw new Error(`Supplier ${id} for material ${mat.code} is unavailable.`);
+        return { id: supplier.id, name: supplier.name, source_system: supplier.source_system, external_id: supplier.external_id };
+      });
       folder.file(
         `${sanitize(mat.code)}.json`,
-        JSON.stringify(mat, null, 2),
+        JSON.stringify({ ...mat, supplier_refs: supplierRefs }, null, 2),
       );
+    }
+  }
+
+  if (selection.suppliers.length > 0) {
+    const folder = zip.folder("suppliers")!;
+    for (const supplier of selectedItems(supplierDirectory!.suppliers, selection.suppliers, "supplier")) {
+      onProgress?.(`Exporting supplier ${supplier.name}…`);
+      folder.file(`${sanitize(supplier.name)}-${supplier.id}.json`, JSON.stringify(supplier, null, 2));
+    }
+  }
+
+  if (selection.sampling_plans.length > 0) {
+    const folder = zip.folder("sampling_plans")!;
+    for (const plan of selectedItems(await fetchSamplingPlans(), selection.sampling_plans, "sampling plan")) {
+      onProgress?.(`Exporting sampling plan ${plan.name}…`);
+      const materialRefs = await Promise.all(plan.material_ids.map(async (id) => {
+        const material = await fetchMaterial(id);
+        return { id, code: material.code };
+      }));
+      folder.file(`${sanitize(plan.name)}-${plan.id}.json`, JSON.stringify({ ...plan, material_refs: materialRefs }, null, 2));
+    }
+  }
+
+  if (selection.roles.length > 0) {
+    const folder = zip.folder("roles")!;
+    for (const role of selectedItems(await listRoles(), selection.roles, "role")) {
+      onProgress?.(`Exporting role ${role.name}…`);
+      const { id, name, description, is_system, permissions } = role;
+      folder.file(`${sanitize(name)}-${id}.json`, JSON.stringify({ id, name, description, is_system, permissions }, null, 2));
+    }
+  }
+
+  if (selection.users.length > 0) {
+    const folder = zip.folder("users")!;
+    for (const user of selectedItems(await listUsers(), selection.users, "user")) {
+      onProgress?.(`Exporting user ${user.username}…`);
+      const { id, username, email, full_name, is_active, idp_issuer, roles } = user;
+      folder.file(`${sanitize(username)}-${id}.json`,
+        JSON.stringify({ id, username, email, full_name, is_active, idp_issuer, roles }, null, 2));
     }
   }
 

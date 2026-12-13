@@ -33,6 +33,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.pagination import PaginationParams, get_pagination_params
 from mes.framework.api.responses import list_response, success_response
@@ -185,7 +186,7 @@ async def get_equipment_current_state(
     from sqlalchemy import select as sa_select
 
     eq_stmt = sa_select(Equipment).where(
-        Equipment.id == equip_id, Equipment.is_active.is_(True),
+        Equipment.id == equip_id, Equipment.is_active == sql_true(),
     )
     result = await session.execute(eq_stmt)
     equipment = result.scalar_one_or_none()

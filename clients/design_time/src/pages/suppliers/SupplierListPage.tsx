@@ -3,12 +3,14 @@ import {
   PencilSquareIcon,
   PlusIcon,
   DocumentChartBarIcon,
+  DocumentDuplicateIcon,
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import { useQuery } from "@tanstack/react-query";
 import { fetchSupplierMaterialDirectory } from "../../api/material";
-import { useDeleteSupplier } from "../../hooks/useMaterial";
+import { useCreateSupplier, useDeleteSupplier } from "../../hooks/useMaterial";
 import type { Supplier } from "../../types";
+import CloneDialog from "../../components/CloneDialog";
 import SupplierFormDialog from "./SupplierFormDialog";
 import SupplierQualityReportDialog from "./SupplierQualityReportDialog";
 
@@ -33,6 +35,7 @@ function errorMessage(error: unknown): string {
 export default function SupplierListPage() {
   const [editing, setEditing] = useState<Supplier | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [cloneTarget, setCloneTarget] = useState<Supplier | null>(null);
   const [reportSupplier, setReportSupplier] = useState<Supplier | null>(null);
   const [materialId, setMaterialId] = useState("");
   const { data, isLoading, error } = useQuery({
@@ -42,6 +45,7 @@ export default function SupplierListPage() {
     refetchOnWindowFocus: true,
   });
   const deleteMut = useDeleteSupplier();
+  const createMut = useCreateSupplier();
   const selectedMaterial = data?.materials.find((material) => material.id === materialId);
   const suppliers = (data?.suppliers ?? []).filter(
     (supplier) => !materialId || selectedMaterial?.supplier_ids.includes(supplier.id),
@@ -54,6 +58,14 @@ export default function SupplierListPage() {
       return;
     }
     deleteMut.mutate(supplier.id);
+  };
+
+  const handleClone = async (name: string) => {
+    await createMut.mutateAsync({
+      name,
+      description: cloneTarget!.description,
+    });
+    setCloneTarget(null);
   };
 
   return (
@@ -143,6 +155,14 @@ export default function SupplierListPage() {
                           <DocumentChartBarIcon className="h-4 w-4" />
                         </button>
                         <button
+                          onClick={() => setCloneTarget(supplier)}
+                          className="rounded p-1 text-gray-400 hover:bg-indigo-50 hover:text-indigo-600"
+                          title="Clone"
+                          aria-label={`Clone supplier ${supplier.name}`}
+                        >
+                          <DocumentDuplicateIcon className="h-4 w-4" />
+                        </button>
+                        <button
                           onClick={() => setEditing(supplier)}
                           className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
                           title="Edit"
@@ -181,6 +201,15 @@ export default function SupplierListPage() {
             setShowCreate(false);
             setEditing(null);
           }}
+        />
+      )}
+      {cloneTarget && (
+        <CloneDialog
+          title={`Clone Supplier — ${cloneTarget.name}`}
+          label="New Name"
+          initialValue={cloneTarget.name}
+          onClose={() => setCloneTarget(null)}
+          onConfirm={handleClone}
         />
       )}
       {reportSupplier && <SupplierQualityReportDialog supplier={reportSupplier} onClose={() => setReportSupplier(null)} />}

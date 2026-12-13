@@ -28,6 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import true as sql_true
 
 from mes.framework.api.responses import list_response, success_response
 from mes.framework.db import get_db_session
@@ -68,7 +69,7 @@ async def _get_or_create_plugin_config(
     result = await session.execute(
         select(PluginConfig).where(
             PluginConfig.plugin_id == plugin_id,
-            PluginConfig.is_active.is_(True),
+            PluginConfig.is_active == sql_true(),
         )
     )
     row = result.scalar_one_or_none()
@@ -236,7 +237,7 @@ async def list_plugins(
     # Get DB config rows indexed by plugin_id
     db_configs: dict[str, PluginConfig] = {}
     result = await session.execute(
-        select(PluginConfig).where(PluginConfig.is_active.is_(True))
+        select(PluginConfig).where(PluginConfig.is_active == sql_true())
     )
     for row in result.scalars().all():
         db_configs[row.plugin_id] = row
@@ -346,6 +347,36 @@ async def get_plugin_detail(
     return success_response(detail.model_dump())
 
 
+def _validate_bundled_dependencies(dependencies: list[str]) -> None:
+    from importlib.metadata import PackageNotFoundError, version
+    from packaging.requirements import InvalidRequirement, Requirement
+
+    for dependency in dependencies:
+        try:
+            requirement = Requirement(dependency)
+        except InvalidRequirement as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid plugin dependency: {dependency}") from exc
+        if requirement.url or requirement.extras:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Bundled plugins cannot install URL or extra dependencies: {dependency}",
+            )
+        if requirement.marker and not requirement.marker.evaluate():
+            continue
+        try:
+            installed = version(requirement.name)
+        except PackageNotFoundError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Plugin dependency is not bundled: {dependency}; rebuild the server bundle",
+            ) from exc
+        if not requirement.specifier.contains(installed):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Bundled version {installed} does not satisfy plugin dependency {dependency}",
+            )
+
+
 @router.post("/{plugin_id}/install")
 async def install_plugin(
     plugin_id: str,
@@ -375,7 +406,9 @@ async def install_plugin(
 
     # Auto-install Python dependencies declared in manifest
     pip_deps = info.manifest.pip_dependencies
-    if pip_deps:
+    if pip_deps and getattr(sys, "frozen", False):
+        _validate_bundled_dependencies(pip_deps)
+    elif pip_deps:
         logger.info("Installing Python dependencies: %s", pip_deps)
         try:
             subprocess.check_call(
@@ -648,6 +681,14 @@ def _kafka_bridge_plugin_dir() -> Path | None:
     return candidate if candidate.is_dir() else None
 
 
+def _kafka_stubs_exist(plugin_dir: Path) -> bool:
+    for name in ("kafka_bridge_pb2", "kafka_bridge_pb2_grpc"):
+        source = plugin_dir / "proto" / f"{name}.py"
+        if not source.is_file() and not source.with_suffix(".pyc").is_file():
+            return False
+    return True
+
+
 class KafkaPrepareResponse(BaseModel):
     jar_path: str
     jar_existed: bool
@@ -679,11 +720,13 @@ async def prepare_kafka_bridge(force: bool = False):
     gen_script = plugin_dir / _KAFKA_BRIDGE_GEN_REL
 
     jar_existed   = jar_path.exists()
-    stubs_existed = stub_path.exists()
+    stubs_existed = _kafka_stubs_exist(plugin_dir)
     jar_built     = False
     stubs_generated = False
 
     # ── Step 1: Build fat-jar ─────────────────────────────────────────────
+    if force and not pom_path.is_file():
+        raise HTTPException(status_code=400, detail="Rebuilding the bundled Kafka bridge is not supported")
     if not jar_existed or force:
         if not pom_path.exists():
             raise HTTPException(status_code=500, detail=f"Maven pom.xml not found: {pom_path}")
@@ -743,11 +786,10 @@ async def kafka_bridge_status():
     if plugin_dir is None:
         raise HTTPException(status_code=404, detail="kafka-java-bridge plugin directory not found")
     jar_path  = plugin_dir / _KAFKA_BRIDGE_JAR_REL
-    stub_path = plugin_dir / _KAFKA_BRIDGE_STUB_REL
     return success_response({
         "jar_exists": jar_path.exists(),
         "jar_path": str(jar_path.resolve()),
-        "stubs_exist": stub_path.exists(),
+        "stubs_exist": _kafka_stubs_exist(plugin_dir),
         "mvn_path": _find_mvn(),
     })
 

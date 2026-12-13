@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import py_compile
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,17 @@ import yaml
 from mes.framework.plugin.base import ExtensionPointType, MESPlugin
 from mes.framework.plugin.manifest import PluginManifest
 from mes.framework.plugin.manager import PluginManager
+
+
+def test_bundled_plugin_dependency_validation():
+    from fastapi import HTTPException
+    from mes.framework.plugin.routes import _validate_bundled_dependencies
+
+    _validate_bundled_dependencies(["packaging>=1", 'missing-plugin-dependency; python_version < "2"'])
+    for requirement in ("missing-plugin-dependency>=1", "packaging<1", "packaging[extra]"):
+        with pytest.raises(HTTPException) as exc:
+            _validate_bundled_dependencies([requirement])
+        assert exc.value.status_code == 400
 
 
 # --- Manifest tests ---
@@ -231,3 +243,41 @@ class TestMESPlugin(MESPlugin):
     def test_is_loaded(self):
         manager = PluginManager()
         assert manager.is_loaded("nonexistent") is False
+
+    @pytest.mark.asyncio
+    async def test_load_compiled_plugin_with_relative_import(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setattr("mes.config.settings.PLUGIN_DIR", str(tmp_path))
+        monkeypatch.setattr("mes.config.settings.PLUGIN_USER_DIR", str(tmp_path / "user"))
+        plugin_dir = tmp_path / "compiled_plugin"
+        plugin_dir.mkdir()
+        (plugin_dir / "manifest.yaml").write_text(
+            "id: compiled-plugin\nname: Compiled Plugin\nversion: 1.0.0\n",
+            encoding="utf-8",
+        )
+        sources = {
+            "__init__.py": "",
+            "helper.py": "VALUE = 42\n",
+            "plugin.py": (
+                "from .helper import VALUE\n"
+                "from mes.framework.plugin.base import MESPlugin\n"
+                "class CompiledPlugin(MESPlugin):\n"
+                "    async def initialize(self, config): self.value = VALUE\n"
+                "    async def start(self): pass\n"
+                "    async def stop(self): pass\n"
+            ),
+        }
+        for name, source in sources.items():
+            path = plugin_dir / name
+            path.write_text(source, encoding="utf-8")
+            py_compile.compile(str(path), cfile=str(path) + "c", doraise=True)
+            path.unlink()
+
+        manager = PluginManager()
+        assert await manager.discover_all() == ["compiled-plugin"]
+        assert await manager.load_and_start({"compiled-plugin"}) == ["compiled-plugin"]
+        info = manager.get_plugin("compiled-plugin")
+        assert info is not None
+        assert info.is_running
+        assert info.instance is not None
+        assert getattr(info.instance, "value") == 42
+        await manager.stop_all()
