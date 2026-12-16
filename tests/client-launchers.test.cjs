@@ -188,3 +188,86 @@ test('service launchers resolve inventory with the correct default ports', t => 
   }
   if (!pwsh) t.diagnostic('PowerShell unavailable; service PowerShell cases not run')
 })
+
+test('Windows client service startup waits for pending state and reports failures', t => {
+  if (!pwsh) return t.skip('PowerShell unavailable')
+  const dir = fixture(t)
+  const source = fs.readFileSync(path.join(root, 'clients', 'installer', 'manage-clients.ps1'), 'utf8')
+  const start = source.indexOf('function Start-ManagedService {')
+  const end = source.indexOf('\nfunction Assert-ManagedService {', start)
+  assert.ok(start >= 0 && end > start)
+  const harness = path.join(dir, 'service-start.ps1')
+  fs.writeFileSync(harness, `
+param([string]$Scenario)
+$ErrorActionPreference = 'Stop'
+$serviceName = 'TestClient'
+$logs = 'test-logs'
+$script:checks = 0
+$script:clock = [datetime]'2026-01-01'
+function Get-Date {
+    $script:clock = $script:clock.AddSeconds(10)
+    return $script:clock
+}
+function Start-Sleep { }
+function Get-Service {
+    $script:checks++
+    $status = if ($Scenario -eq 'pending' -and $script:checks -ge 4) { 'Running' } else { 'StartPending' }
+    if ($Scenario -eq 'stopped') { $status = 'Stopped' }
+    $service = [pscustomobject]@{ Status = $status }
+    $service | Add-Member -MemberType ScriptMethod -Name Start -Value {
+        if ($Scenario -eq 'rejected') { throw 'Start request rejected' }
+        Write-Output 'Start requested'
+    }
+    return $service
+}
+${source.slice(start, end)}
+Start-ManagedService
+Write-Output "Running after $script:checks checks"
+`)
+  let result = run(pwsh, ['-NoProfile', '-File', harness, 'pending'])
+  assert.equal(result.status, 0, result.stderr + result.stdout)
+  assert.match(result.stdout, /Running after 4 checks/)
+  for (const [scenario, message] of [
+    ['pending-timeout', /did not reach Running within 30 seconds \(status: StartPending\)/],
+    ['stopped', /did not reach Running within 30 seconds \(status: Stopped\)/],
+    ['rejected', /Start request rejected/],
+  ]) {
+    result = run(pwsh, ['-NoProfile', '-File', harness, scenario])
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, message)
+    assert.doesNotMatch(result.stdout, /Running after/)
+  }
+})
+
+test('Nginx client configs isolate all six SPAs and proxy the Run-Time WebSocket', () => {
+  const clientsByPort = new Map([
+    [4173, 'design_time'],
+    [4174, 'erp_simulator'],
+    [4175, 'equipment_simulator'],
+    [4176, 'run_time'],
+    [4177, 'wip_client'],
+    [4178, 'inv_client'],
+  ])
+  for (const file of ['clients/nginx.conf', 'clients/nginx-windows.conf']) {
+    const config = fs.readFileSync(path.join(root, file), 'utf8')
+    const blocks = config.split(/(?=^\s*server\s*\{)/m)
+      .filter(block => /^\s*server\s*\{/.test(block))
+    assert.equal(blocks.length, 6, `${file} should define six client origins`)
+    for (const [port, client] of clientsByPort) {
+      const block = blocks.find(server => new RegExp(`listen\\s+${port}\\s*;`).test(server))
+      assert.ok(block, `${file} should listen on port ${port}`)
+      const rootPath = file.endsWith('windows.conf')
+        ? `html/${client}`
+        : `/var/www/mes-ai-clients/${client}`
+      assert.match(block, new RegExp(`root\\s+${rootPath.replaceAll('/', '\\/')}\\s*;`))
+      assert.match(block, /location\s+\/api\/\s*\{[\s\S]*?proxy_pass\s+http:\/\/127\.0\.0\.1:8082/)
+      assert.match(block, /location\s*=\s*\/health\s*\{[\s\S]*?proxy_pass\s+http:\/\/127\.0\.0\.1:8082\/health/)
+      assert.match(block, /try_files\s+\$uri\s+\$uri\/\s+\/index\.html\s*;/)
+    }
+    const runtime = blocks.find(server => /listen\s+4176\s*;/.test(server))
+    assert.match(runtime, /location\s*=\s*\/api\/v1\/events\/ws/)
+    assert.match(runtime, /proxy_set_header\s+Upgrade\s+\$http_upgrade/)
+    assert.match(runtime, /proxy_set_header\s+Connection\s+"upgrade"/)
+    assert.equal((config.match(/location\s*=\s*\/api\/v1\/events\/ws/g) || []).length, 1)
+  }
+})

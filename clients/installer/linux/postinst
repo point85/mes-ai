@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+if [ "$1" = configure ]; then
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        systemctl try-restart mes-ai-clients.service
+    else
+        echo "mes-ai-clients: systemd is not running; reload it before starting the service." >&2
+    fi
+fi

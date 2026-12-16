@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+case "$1" in
+    remove|purge)
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload
+        else
+            echo "mes-ai-clients: systemd is not running; reload it after boot." >&2
+        fi
+        ;;
+esac

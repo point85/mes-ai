@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+case "$1" in
+    remove)
+        if [ -d /run/systemd/system ]; then
+            systemctl stop mes-ai-clients.service
+            systemctl disable --runtime mes-ai-clients.service
+            systemctl disable mes-ai-clients.service
+        fi
+        ;;
+esac

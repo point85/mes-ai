@@ -10,7 +10,7 @@ class Settings(BaseSettings):
 
     # --- General ---
     PROJECT_NAME: str = "MES AI"
-    VERSION: str = "1.10.1"
+    VERSION: str = "1.10.2"
     API_V1_STR: str = "/api/v1"
 
     # --- Database (DATA-LAYER) ---

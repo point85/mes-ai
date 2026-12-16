@@ -1,0 +1,37 @@
+[Unit]
+Description=MES AI Vite Client Static Web Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+UMask=0027
+RuntimeDirectory=mes-ai-clients
+RuntimeDirectoryMode=0755
+LogsDirectory=mes-ai-clients
+LogsDirectoryMode=0750
+CacheDirectory=mes-ai-clients
+CacheDirectoryMode=0750
+ExecStartPre=/usr/sbin/nginx -t -p / -c /etc/mes-ai-clients/nginx.conf
+ExecStart=/usr/sbin/nginx -p / -c /etc/mes-ai-clients/nginx.conf -g "daemon off;"
+ExecReload=/usr/sbin/nginx -p / -c /etc/mes-ai-clients/nginx.conf -s reload
+ExecStop=/usr/sbin/nginx -p / -c /etc/mes-ai-clients/nginx.conf -s quit
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+PrivateDevices=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

@@ -8,6 +8,9 @@
 /server/installer/linux/postinst text eol=lf
 /server/installer/linux/prerm text eol=lf
 /server/installer/linux/postrm text eol=lf
+/clients/installer/linux/postinst text eol=lf
+/clients/installer/linux/prerm text eol=lf
+/clients/installer/linux/postrm text eol=lf
 *.service text eol=lf
 
 # PowerShell scripts: CRLF on all platforms is fine.

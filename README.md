@@ -168,10 +168,8 @@ The implementation was built iteratively: expected MES capabilities were researc
 AI-assisted testing was part of that process from the beginning. The project includes broad server-side unit test coverage along with end-to-end SQA coverage for key design-time and runtime workflows. The aim is not to claim that AI replaces engineering judgment, but to show that AI can materially improve the speed and reach of implementation, testing, and customization work.
 
 ## What's New
-Changes in version 1.10.1:
-- Implemented supplier and sampling plan save as/clone
-- Implemented a Windows service and Ubuntu systemd installer for the MES server
-- Fixed issue with Oracle database schema creation and migration
+Changes in version 1.10.2:
+- Implemented a Windows service and Ubuntu systemd installer for the siz Vite clients
 - Fixed Dependabot vulnerabilities
 
 Please send any comments or suggestions to point85.apps@gmail.com.
